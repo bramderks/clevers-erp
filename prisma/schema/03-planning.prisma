@@ -496,3 +496,61 @@ model UrenRegistratie {
   @@index([status])
   @@index([gecontroleerdDoorId])
 }
+/// ======================================================
+/// HISTORISCHE DIENSTEN
+/// ======================================================
+///
+/// Losstaande, onveranderlijke bronregistratie voor diensten
+/// uit oude roosters. Deze gegevens vereisen geen Medewerker- of
+/// SysteemGebruiker-record; een optionele medewerkerkoppeling
+/// verwijst uitsluitend naar een al bestaand profiel.
+/// Uurloon, pauze, uren en loonkosten zijn snapshots.
+/// ======================================================
+
+model HistorischeDienst {
+  id String @id @default(cuid())
+
+  vestigingId String
+  medewerkerId String?
+  medewerkerNaam String
+
+  datum DateTime
+  begintijd DateTime
+  eindtijd DateTime
+  pauzeMinuten Int @default(0)
+  gewerkteUren Decimal @db.Decimal(6, 2)
+
+  uurloon Decimal? @db.Decimal(8, 2)
+  loonkosten Decimal? @db.Decimal(12, 2)
+  isEigenaar Boolean @default(false)
+
+  status String @default("GEWERKT")
+  bron String
+  bronTab String
+  bronRij Int?
+  importSleutel String @unique
+  importBatchId String
+
+  aangemaaktOp DateTime @default(now())
+  gewijzigdOp DateTime @updatedAt
+
+  @@index([vestigingId, datum])
+  @@index([medewerkerId, datum])
+  @@index([importBatchId])
+  @@index([status])
+}
+
+model HistorischeImportBatch {
+  id String @id
+  vestigingId String
+  bronBestand String
+  status String @default("VOLTOOID")
+  aantalDiensten Int @default(0)
+  totaalUren Decimal @default(0) @db.Decimal(10, 2)
+  totaalLoonkosten Decimal @default(0) @db.Decimal(12, 2)
+  aangemaaktDoorId String?
+  aangemaaktOp DateTime @default(now())
+
+  @@index([vestigingId, aangemaaktOp])
+}
+
