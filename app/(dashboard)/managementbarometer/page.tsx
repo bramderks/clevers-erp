@@ -9,12 +9,35 @@ import { begrensRapportageRegels } from "@/lib/contracturen/berekening";
 import LiveRefresh from "./LiveRefresh";
 
 type SnapshotMedewerker = { medewerkerId: string; naam: string; uren: number };
-type SnapshotDienst = { datum: string; medewerkers: { medewerkerId: string; naam: string }[] };
+type SnapshotDienst = { datum: string; begintijd?: string; eindtijd?: string; medewerkers: { medewerkerId: string; naam: string }[] };
 type WeekSnapshot = { versie?: number; medewerkers?: SnapshotMedewerker[]; diensten?: SnapshotDienst[]; ontbrekendUurloon?: number };
 
 const euro = (value: number) => new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR", maximumFractionDigits: 0 }).format(value);
 const uren = (value: number) => new Intl.NumberFormat("nl-NL", { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(value) + " uur";
 const pct = (value: number | null) => value == null ? "—" : value.toFixed(1).replace(".", ",") + "%";
+
+function getISOWeek(datum: Date) {
+  const d = new Date(Date.UTC(datum.getUTCFullYear(), datum.getUTCMonth(), datum.getUTCDate()));
+  const dag = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - dag);
+  const jaar = d.getUTCFullYear();
+  const eerste = new Date(Date.UTC(jaar, 0, 4));
+  const eersteDag = eerste.getUTCDay() || 7;
+  return { jaar, weeknummer: Math.ceil((((d.getTime() - eerste.getTime()) / 86400000) + eersteDag - 1) / 7) };
+}
+
+function datumVanLokaleBegintijd(begintijd: Date) {
+  const delen = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(begintijd);
+  const jaar = delen.find((d) => d.type === "year")?.value;
+  const maand = delen.find((d) => d.type === "month")?.value;
+  const dag = delen.find((d) => d.type === "day")?.value;
+  return new Date(Date.UTC(Number(jaar), Number(maand) - 1, Number(dag)));
+}
+
+function dienstValtInWeek(dienst: { begintijd: Date }, jaar: number, weeknummer: number) {
+  const iso = getISOWeek(datumVanLokaleBegintijd(dienst.begintijd));
+  return iso.jaar === jaar && iso.weeknummer === weeknummer;
+}
 
 function Kpi({ label, value, detail, icon: Icon, positive }: {
   label: string; value: string; detail: string; icon: React.ComponentType<{ size?: number }>; positive?: boolean;
@@ -131,13 +154,75 @@ export default async function ManagementbarometerPage({
       kosten = Number(loonkosten.totaalKosten) || 0;
       gemiddeldUurloon = Number(loonkosten.gemiddeldUurloon) || (totaalUren > 0 ? kosten / totaalUren : 0);
       ontbrekendUurloon = Number(snapshot.ontbrekendUurloon ?? 0);
+
+      const actueleWeekDiensten = week.diensten.filter((dienst) => dienstValtInWeek(dienst, jaar, week.weeknummer));
+      const snapshotHeeftVerkeerdeWeekdiensten = snapshot.diensten.some((dienst) =>
+        dienst.begintijd && !dienstValtInWeek({ begintijd: new Date(dienst.begintijd) }, jaar, week.weeknummer),
+      );
+      const actueleUrenPerMedewerker = new Map<string, number>();
+      const contractInfo = new Map<string, { contractType: string | null; contractUren: number | null }>();
+      for (const dienst of actueleWeekDiensten) {
+        const dienstUren = berekenGewerkteUren(dienst.begintijd, dienst.eindtijd).gewerkteUren;
+        for (const bezetting of dienst.bezetting) {
+          if (!bezetting.medewerker) continue;
+          contractInfo.set(bezetting.medewerker.id, {
+            contractType: bezetting.medewerker.contractType,
+            contractUren: bezetting.medewerker.contractUren == null ? null : Number(bezetting.medewerker.contractUren),
+          });
+          actueleUrenPerMedewerker.set(bezetting.medewerker.id, (actueleUrenPerMedewerker.get(bezetting.medewerker.id) ?? 0) + dienstUren);
+        }
+      }
+      const vergelijkUren = new Map<string, number>();
+      for (const [medewerkerId, medewerkerUren] of actueleUrenPerMedewerker) {
+        const contract = contractInfo.get(medewerkerId);
+        vergelijkUren.set(medewerkerId, (snapshot.versie ?? 0) >= 6 && contract?.contractType === "VAST" && contract.contractUren !== null
+          ? Math.min(medewerkerUren, Math.max(0, contract.contractUren))
+          : medewerkerUren);
+      }
+      const snapshotHeeftVerouderdeUren = snapshot.medewerkers.some((medewerker) =>
+        Math.abs((vergelijkUren.get(medewerker.medewerkerId) ?? 0) - medewerker.uren) > 0.001,
+      ) || Array.from(actueleUrenPerMedewerker.keys()).some((id) =>
+        !snapshot.medewerkers!.some((medewerker) => medewerker.medewerkerId === id),
+      );
+
+      if (snapshotHeeftVerkeerdeWeekdiensten || snapshotHeeftVerouderdeUren) {
+        // De reguliere rapportage verwerpt deze snapshot ook en rekent dan
+        // uitsluitend met diensten waarvan de begintijd in deze ISO-week valt.
+        const regels = actueleWeekDiensten.flatMap((dienst) => dienst.bezetting.filter((b) => b.medewerker).map((b) => {
+          const m = b.medewerker!;
+          const actief = m.loonperiodes.find((p) => p.periodeStart <= dienst.datum && p.periodeEinde >= dienst.datum);
+          const uurloon = actief ? Number(actief.uurloon) : m.uurloon == null ? null : Number(m.uurloon);
+          const gewerkteUren = berekenGewerkteUren(dienst.begintijd, dienst.eindtijd).gewerkteUren;
+          return { medewerkerId: m.id, naam: [m.voornaam, m.achternaam].filter(Boolean).join(" "), uren: gewerkteUren,
+            uurloon, kosten: uurloon == null ? null : gewerkteUren * uurloon };
+        }));
+        totaalUren = regels.reduce((sum, regel) => sum + regel.uren, 0);
+        kosten = regels.reduce((sum, regel) => sum + (regel.kosten ?? 0), 0);
+        const urenMetLoon = regels.reduce((sum, regel) => sum + (regel.kosten == null ? 0 : regel.uren), 0);
+        gemiddeldUurloon = urenMetLoon > 0 ? kosten / urenMetLoon : 0;
+        ontbrekendUurloon = regels.filter((regel) => regel.kosten == null).length;
+        snapshot = {
+          medewerkers: Array.from(regels.reduce((map, regel) => {
+            const row = map.get(regel.medewerkerId) ?? { medewerkerId: regel.medewerkerId, naam: regel.naam, uren: 0 };
+            row.uren += regel.uren; map.set(regel.medewerkerId, row); return map;
+          }, new Map<string, SnapshotMedewerker>()).values()),
+          diensten: actueleWeekDiensten.map((dienst) => ({
+            datum: dienst.datum.toISOString(), begintijd: dienst.begintijd.toISOString(), eindtijd: dienst.eindtijd.toISOString(),
+            medewerkers: dienst.bezetting.filter((b) => b.medewerker).map((b) => ({
+              medewerkerId: b.medewerker!.id, naam: [b.medewerker!.voornaam, b.medewerker!.achternaam].filter(Boolean).join(" "),
+            })),
+          })),
+          ontbrekendUurloon,
+        };
+      }
     } else {
-      const bezettingen = week.diensten.flatMap((dienst) => dienst.bezetting.filter((b) => b.medewerker).map((b) => ({
+      const actueleWeekDiensten = week.diensten.filter((dienst) => dienstValtInWeek(dienst, jaar, week.weeknummer));
+      const bezettingen = actueleWeekDiensten.flatMap((dienst) => dienst.bezetting.filter((b) => b.medewerker).map((b) => ({
         id: b.id, medewerkerId: b.medewerker!.id, vestigingId: week.vestigingId,
         datum: dienst.datum, begintijd: dienst.begintijd, eindtijd: dienst.eindtijd,
       })));
       const urenPerBezetting = berekenUniekeUrenPerInterval(bezettingen, berekenGewerkteUren);
-      const regels = week.diensten.flatMap((dienst) => dienst.bezetting.filter((b) => b.medewerker).map((b) => {
+      const regels = actueleWeekDiensten.flatMap((dienst) => dienst.bezetting.filter((b) => b.medewerker).map((b) => {
         const m = b.medewerker!;
         const actief = m.loonperiodes.find((p) => p.periodeStart <= dienst.datum && p.periodeEinde >= dienst.datum);
         const uurloon = actief ? Number(actief.uurloon) : m.uurloon == null ? null : Number(m.uurloon);
@@ -158,7 +243,7 @@ export default async function ManagementbarometerPage({
           const row = map.get(r.medewerkerId) ?? { medewerkerId: r.medewerkerId, naam: r.medewerkerNaam, uren: 0 };
           row.uren += r.uren; map.set(r.medewerkerId, row); return map;
         }, new Map<string, SnapshotMedewerker>()).values()),
-        diensten: week.diensten.map((d) => ({ datum: d.datum.toISOString(), medewerkers: d.bezetting.filter((b) => b.medewerker).map((b) => ({
+        diensten: actueleWeekDiensten.map((d) => ({ datum: d.datum.toISOString(), medewerkers: d.bezetting.filter((b) => b.medewerker).map((b) => ({
           medewerkerId: b.medewerker!.id, naam: [b.medewerker!.voornaam, b.medewerker!.achternaam].filter(Boolean).join(" "),
         })) })),
         ontbrekendUurloon,
