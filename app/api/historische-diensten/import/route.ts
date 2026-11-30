@@ -148,13 +148,13 @@ async function parseBestand(file: File, vestigingId: string): Promise<ImportRege
         let toegewezen = 0;
         diensten.forEach((dienst, index) => {
           const kosten = index === diensten.length - 1
-            ? Number((bronKosten - toegewezen).toFixed(2))
-            : Number((bronKosten * dienst.gewerkteUren / (urenTotaalMedewerker || 1)).toFixed(2));
+            ? Number((bronKosten - toegewezen).toFixed(4))
+            : Number((bronKosten * dienst.gewerkteUren / (urenTotaalMedewerker || 1)).toFixed(4));
           kostenPerDienst.push(kosten);
           toegewezen += kosten;
         });
       } else {
-        diensten.forEach((dienst) => kostenPerDienst.push(uurloon == null ? null as unknown as number : Number((dienst.gewerkteUren * uurloon).toFixed(2))));
+        diensten.forEach((dienst) => kostenPerDienst.push(uurloon == null ? null as unknown as number : Number((dienst.gewerkteUren * uurloon).toFixed(4))));
       }
 
       diensten.forEach((dienst, index) => regels.push({
