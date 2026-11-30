@@ -279,6 +279,85 @@ export default async function ManagementbarometerPage({
     }
   }
 
+  // Historische diensten uit de aparte archiefregistratie worden naast de
+  // bestaande snapshots toegevoegd. Daardoor blijven oude uurloon- en
+  // kostenmomentopnames zichtbaar zonder de bevroren weekomzet aan te passen.
+  const historischeDiensten = await prisma.historischeDienst.findMany({
+    where: {
+      vestigingId: { in: vestigingIds },
+      datum: { gte: new Date(Date.UTC(jaar, 0, 1)), lt: new Date(Date.UTC(jaar + 1, 0, 1)) },
+      status: "GEWERKT",
+    },
+    select: {
+      vestigingId: true, medewerkerId: true, medewerkerNaam: true, datum: true,
+      gewerkteUren: true, uurloon: true, loonkosten: true,
+    },
+  });
+  const historischeWeekMap = new Map<string, {
+    vestigingId: string; vestigingNaam: string; weeknummer: number;
+    uren: number; kosten: number; ontbrekendUurloon: number;
+  }>();
+  const naamPerVestiging = new Map(toegankelijkeVestigingen.map((vestiging) => [vestiging.id, vestiging.naam]));
+  for (const dienst of historischeDiensten) {
+    const { weeknummer } = getISOWeek(dienst.datum);
+    const sleutel = dienst.vestigingId + "-" + weeknummer;
+    const week = historischeWeekMap.get(sleutel) ?? {
+      vestigingId: dienst.vestigingId,
+      vestigingNaam: naamPerVestiging.get(dienst.vestigingId) ?? "Vestiging",
+      weeknummer, uren: 0, kosten: 0, ontbrekendUurloon: 0,
+    };
+    const dienstUren = Number(dienst.gewerkteUren);
+    week.uren += dienstUren;
+    if (dienst.loonkosten == null) week.ontbrekendUurloon += 1;
+    else week.kosten += Number(dienst.loonkosten);
+    historischeWeekMap.set(sleutel, week);
+
+    const medewerkerSleutel = dienst.medewerkerId ?? "historisch:" + dienst.vestigingId + ":" + dienst.medewerkerNaam.trim().toLowerCase();
+    const medewerker = medewerkersMap.get(medewerkerSleutel) ?? {
+      medewerkerId: medewerkerSleutel, naam: dienst.medewerkerNaam, uren: 0, dagen: new Set<string>(),
+    };
+    medewerker.uren += dienstUren;
+    medewerker.dagen.add(dienst.datum.toISOString().slice(0, 10));
+    medewerkersMap.set(medewerkerSleutel, medewerker);
+  }
+  const historischeZonderOmzet = Array.from(historischeWeekMap.values()).filter((historisch) =>
+    !weken.some((week) => week.vestigingId === historisch.vestigingId &&
+      week.weeknummer === historisch.weeknummer && Number(week.loonkostenWeek?.omzet) > 0),
+  );
+  for (const historisch of historischeWeekMap.values()) {
+    // Alleen toevoegen aan de cumulatieve loonkostenbarometer als voor die
+    // week al omzet in ERP bestaat. Zo blijft een historische week zonder
+    // omzetimport zichtbaar, maar vervuilt deze het jaarpercentage niet.
+    const bestaand = vestigingWeken.find((week) => week.vestigingId === historisch.vestigingId && week.weeknummer === historisch.weeknummer);
+    const bronWeek = weken.find((week) => week.vestigingId === historisch.vestigingId && week.weeknummer === historisch.weeknummer);
+    const omzet = Number(bronWeek?.loonkostenWeek?.omzet) || 0;
+    if (bestaand) {
+      if (bestaand.omzet <= 0) continue;
+      bestaand.uren += historisch.uren;
+      bestaand.kosten += historisch.kosten;
+      bestaand.ontbrekendUurloon += historisch.ontbrekendUurloon;
+      bestaand.percentage = bestaand.kosten / bestaand.omzet * 100;
+      const budget = bestaand.omzet * (doelPercentage / 100);
+      bestaand.besparingEuro = historisch.ontbrekendUurloon === 0 ? budget - bestaand.kosten : 0;
+      const gemiddeld = bestaand.uren > 0 ? bestaand.kosten / bestaand.uren : 0;
+      bestaand.besparingUren = gemiddeld > 0 ? bestaand.besparingEuro / gemiddeld : 0;
+    } else if (omzet > 0) {
+      const urenTotaal = historisch.uren;
+      const kostenTotaal = historisch.kosten;
+      const budget = omzet * (doelPercentage / 100);
+      const percentageHistorisch = kostenTotaal / omzet * 100;
+      const besparing = historisch.ontbrekendUurloon === 0 ? budget - kostenTotaal : 0;
+      const gemiddeld = urenTotaal > 0 ? kostenTotaal / urenTotaal : 0;
+      vestigingWeken.push({
+        vestigingId: historisch.vestigingId, vestigingNaam: historisch.vestigingNaam,
+        weeknummer: historisch.weeknummer, omzet, uren: urenTotaal,
+        kosten: kostenTotaal, percentage: percentageHistorisch, besparingEuro: besparing,
+        besparingUren: gemiddeld > 0 ? besparing / gemiddeld : 0,
+        ontbrekendUurloon: historisch.ontbrekendUurloon,
+      });
+    }
+  }
+
   const weekMap = new Map<number, {
     weeknummer: number; omzet: number; uren: number; kosten: number; besparingEuro: number;
     besparingUren: number; vestigingen: Set<string>; onvolledig: boolean;
@@ -412,6 +491,16 @@ export default async function ManagementbarometerPage({
           </section>
         </>
       )}
+
+      {historischeZonderOmzet.length > 0 && <section className="overflow-hidden rounded-2xl border border-amber-200 bg-white shadow-sm">
+        <div className="border-b border-amber-100 px-5 py-4"><h3 className="font-bold text-slate-900">Historische diensten zonder omzetkoppeling</h3><p className="mt-1 text-xs text-slate-500">Deze diensten blijven zichtbaar in de historie. Ze worden niet opgenomen in het jaarpercentage zolang de bijbehorende omzet niet in ERP aanwezig is.</p></div>
+        <div className="overflow-x-auto"><table className="w-full min-w-[560px] text-sm">
+          <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-4 py-3 text-left">Vestiging</th><th className="px-4 py-3 text-right">Week</th><th className="px-4 py-3 text-right">Historische uren</th><th className="px-4 py-3 text-right">Historische loonkosten</th></tr></thead>
+          <tbody className="divide-y divide-slate-100">{historischeZonderOmzet.map((item) => <tr key={item.vestigingId + "-" + item.weeknummer}>
+            <td className="px-4 py-3 font-semibold">{item.vestigingNaam}</td><td className="px-4 py-3 text-right">{item.weeknummer}</td><td className="px-4 py-3 text-right">{uren(item.uren)}</td><td className="px-4 py-3 text-right">{euro(item.kosten)}</td>
+          </tr>)}</tbody>
+        </table></div>
+      </section>}
 
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="border-b border-slate-100 px-5 py-4"><h3 className="font-bold text-slate-900">Top 10 medewerkers · gewerkte uren en dagen</h3><p className="mt-1 text-xs text-slate-500">Uren en unieke werkdagen uit historische snapshots en actuele planning.</p></div>
