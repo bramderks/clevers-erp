@@ -52,6 +52,7 @@ export default function BestellingenDashboard({ vestigingen }: { vestigingen: Ve
   const [opslaan, setOpslaan] = useState(false);
   const [melding, setMelding] = useState("");
   const [fout, setFout] = useState("");
+  const geselecteerdeVestiging = vestigingen.find((vestiging) => vestiging.id === vestigingId);
 
   const laadData = useCallback(async () => {
     if (!vestigingId) return;
@@ -109,8 +110,8 @@ export default function BestellingenDashboard({ vestigingen }: { vestigingen: Ve
 
   return <div className="space-y-6">
     <div className="flex flex-col gap-4 border-b border-slate-200 pb-6 md:flex-row md:items-end md:justify-between">
-      <div><p className="text-sm font-medium text-slate-500">Voorraadbeheer</p><h1 className="mt-1 text-3xl font-bold tracking-tight text-slate-900">Bestellingen</h1><p className="mt-2 text-sm text-slate-500">Bestellen, voorraad, leveringen en rendement per vestiging.</p></div>
-      <label className="min-w-56 text-sm font-medium text-slate-700">Vestiging<select value={vestigingId} onChange={(e) => setVestigingId(e.target.value)} className="mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm"><option value="">Selecteer vestiging</option>{vestigingen.map(v => <option key={v.id} value={v.id}>{v.naam} ({v.code})</option>)}</select></label>
+      <div><p className="text-sm font-medium text-slate-500">Voorraadbeheer</p><h1 className="mt-1 text-3xl font-bold tracking-tight text-slate-900">Bestellingen{geselecteerdeVestiging ? ` · ${geselecteerdeVestiging.naam}` : ""}</h1><p className="mt-2 text-sm text-slate-500">Bestellen, voorraad, leveringen en rendement voor de geselecteerde vestiging.</p></div>
+      <label className="min-w-56 text-sm font-medium text-slate-700">Vestiging<select value={vestigingId} onChange={(e) => { setData(null); setVestigingId(e.target.value); }} className="mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm"><option value="">Selecteer vestiging</option>{vestigingen.map(v => <option key={v.id} value={v.id}>{v.naam} ({v.code})</option>)}</select></label>
     </div>
 
     <div className="flex gap-2 overflow-x-auto border-b border-slate-200 pb-2">{tabs.map(item => <button key={item.id} onClick={() => setTab(item.id)} className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium transition ${tab === item.id ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"}`}><item.icon size={16}/>{item.label}</button>)}</div>
