@@ -3,12 +3,12 @@ import { getCurrentUser, hasPermissionForVestiging } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
 const DEFAULT_CONFIG = {
-  capaciteitBakken: 70,
-  leveringenPerWeek: 2,
-  leverDagen: [2, 5],
+  capaciteitBakken: 0,
+  leveringenPerWeek: 0,
+  leverDagen: [],
   mlPerBol: 90,
   verkoopprijsPerBol: 2.05,
-  vasteHardlopers: 24,
+  vasteHardlopers: 0,
   seizoenen: [
     { code: "VOOR", naam: "Voorseizoen", startMaand: 3, eindMaand: 5, bufferPercentage: 20 },
     { code: "HOOG", naam: "Hoogseizoen", startMaand: 6, eindMaand: 8, bufferPercentage: 15 },
@@ -36,7 +36,6 @@ export async function GET(request: NextRequest) {
       where: { vestigingId },
       include: { status: true, regels: true },
       orderBy: { besteldatum: "desc" },
-      take: 100,
     }),
     prisma.voorraadTelling.findFirst({
       where: { vestigingId, status: { module: "VOORRAAD", code: "AFGEROND" } },
@@ -48,9 +47,12 @@ export async function GET(request: NextRequest) {
     prisma.instelling.findUnique({ where: { sleutel: `BESTELLINGEN_VESTIGING_${vestigingId}` } }),
   ]);
 
-  let config = DEFAULT_CONFIG;
+  const branchDefaults = vestiging.code.toUpperCase() === "NIJ"
+    ? { capaciteitBakken: 70, vasteHardlopers: 24 }
+    : {};
+  let config = { ...DEFAULT_CONFIG, ...branchDefaults };
   if (instelling?.waarde) {
-    try { config = { ...DEFAULT_CONFIG, ...JSON.parse(instelling.waarde) }; } catch { /* use safe defaults */ }
+    try { config = { ...config, ...JSON.parse(instelling.waarde) }; } catch { /* use safe defaults */ }
   }
 
   const totaalGeteld = laatsteTelling?.regels.reduce((som, regel) => som + Number(regel.geteld), 0) ?? 0;
