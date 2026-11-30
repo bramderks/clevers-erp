@@ -19,6 +19,7 @@ type ImportRegel = {
   gewerkteUren: number;
   bronUren: number | null;
   verschilUren: number | null;
+  kostenBronAfwijking: number | null;
   uurloon: number | null;
   loonkosten: number | null;
   isEigenaar: boolean;
@@ -132,6 +133,10 @@ async function parseBestand(file: File, vestigingId: string): Promise<ImportRege
       const isEigenaar = EIGENAREN.has(normNaam(medewerkerNaam));
       const bronUurloon = typeof row[17] === "number" && Number.isFinite(row[17]) ? row[17] : null;
       const bronKosten = typeof row[19] === "number" && Number.isFinite(row[19]) ? row[19] : null;
+      const bronUrenTotaal = typeof row[15] === "number" && Number.isFinite(row[15]) ? row[15] : null;
+      const kostenBronAfwijking = tab === "Week 35" && bronKosten != null && bronUurloon != null && bronUrenTotaal != null
+        ? Number((bronKosten - bronUrenTotaal * bronUurloon).toFixed(4))
+        : null;
       const urenTotaalMedewerker = diensten.reduce((t, dienst) => t + dienst.gewerkteUren, 0);
       const uurloon = isEigenaar ? 0 : (bronUurloon ?? (bronKosten != null && urenTotaalMedewerker > 0 ? bronKosten / urenTotaalMedewerker : null));
       const naamKey = normNaam(medewerkerNaam);
@@ -160,6 +165,7 @@ async function parseBestand(file: File, vestigingId: string): Promise<ImportRege
       diensten.forEach((dienst, index) => regels.push({
         ...dienst, medewerkerNaam, medewerkerId, uurloon,
         loonkosten: kostenPerDienst[index] ?? null, isEigenaar,
+        kostenBronAfwijking: index === 0 ? kostenBronAfwijking : null,
       }));
     }
   }
@@ -197,6 +203,7 @@ export async function POST(request: NextRequest) {
     const bestaandSet = new Set(bestaand.map((item) => item.importSleutel));
     const nieuw = regels.filter((regel) => !bestaandSet.has(regel.importSleutel));
     const verschillen = regels.filter((regel) => regel.verschilUren != null && Math.abs(regel.verschilUren) > 0.001);
+    const kostenVerschillen = regels.filter((regel) => regel.kostenBronAfwijking != null && Math.abs(regel.kostenBronAfwijking) > 0.01);
     const totaalUren = regels.reduce((totaal, regel) => totaal + regel.gewerkteUren, 0);
     const totaalLoonkosten = regels.reduce((totaal, regel) => totaal + (regel.loonkosten ?? 0), 0);
 
@@ -205,12 +212,12 @@ export async function POST(request: NextRequest) {
         ok: true, vestiging: vestiging.naam, periode: "Week 35 en maandag 31 augustus 2026",
         aantalDiensten: regels.length, aantalNieuw: nieuw.length, aantalDubbel: bestaand.length,
         totaalUren: Number(totaalUren.toFixed(2)), totaalLoonkosten: Number(totaalLoonkosten.toFixed(2)),
-        aantalUrenVerschillen: verschillen.length, regels,
+        aantalUrenVerschillen: verschillen.length, aantalKostenVerschillen: kostenVerschillen.length, regels,
       });
     }
     if (mode !== "import") throw new Error("Ongeldige importmodus.");
-    if (verschillen.length > 0 && !bevestigVerschillen) {
-      return NextResponse.json({ error: "Er zijn verschillen tussen Excel-uren en de ERP-pauzeberekening. Controleer de preview en bevestig deze expliciet.", aantalUrenVerschillen: verschillen.length }, { status: 409 });
+    if ((verschillen.length > 0 || kostenVerschillen.length > 0) && !bevestigVerschillen) {
+      return NextResponse.json({ error: "Er zijn afwijkingen in uren en/of loonkosten. Controleer de preview en bevestig deze expliciet.", aantalUrenVerschillen: verschillen.length, aantalKostenVerschillen: kostenVerschillen.length }, { status: 409 });
     }
 
     const aangemaakt = await prisma.$transaction(async (tx) => {
