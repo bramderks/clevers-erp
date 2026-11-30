@@ -34,6 +34,30 @@ function dienstValtInWeek(dienst: { begintijd: Date }, jaar: number, weeknummer:
   return datumValtInWeek(datumVanLokaleBegintijd(dienst.begintijd), jaar, weeknummer);
 }
 
+function normaliseerHistorischeNaam(naam: string) {
+  return naam.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+function historischeDienstIsDubbel(
+  historisch: { begintijd: Date; eindtijd: Date; medewerkerId: string | null; medewerkerNaam: string },
+  reguliereDiensten: Array<{
+    begintijd: Date | string;
+    eindtijd: Date | string;
+    medewerkers: Array<{ medewerkerId?: string | null; naam?: string | null }>;
+  }>,
+) {
+  const start = new Date(historisch.begintijd).getTime();
+  const einde = new Date(historisch.eindtijd).getTime();
+  const naam = normaliseerHistorischeNaam(historisch.medewerkerNaam);
+  return reguliereDiensten.some((dienst) => {
+    if (new Date(dienst.begintijd).getTime() !== start || new Date(dienst.eindtijd).getTime() !== einde) return false;
+    return dienst.medewerkers.some((medewerker) =>
+      (historisch.medewerkerId != null && medewerker.medewerkerId === historisch.medewerkerId) ||
+      (typeof medewerker.naam === "string" && normaliseerHistorischeNaam(medewerker.naam) === naam)
+    );
+  });
+}
+
 function datumValtInWeek(datum: Date, jaar: number, weeknummer: number) {
   const iso = getISOWeek(datum);
   return iso.jaar === jaar && iso.weeknummer === weeknummer;
@@ -380,7 +404,23 @@ export default async function RapportagesPage({
       },
     });
 
+    const reguliereDienstenVoorDeduplicatie = [
+      ...bron.diensten.map((dienst) => ({
+        begintijd: dienst.begintijd,
+        eindtijd: dienst.eindtijd,
+        medewerkers: dienst.medewerkers,
+      })),
+      ...actueleWeekDiensten.map((dienst) => ({
+        begintijd: dienst.begintijd,
+        eindtijd: dienst.eindtijd,
+        medewerkers: dienst.bezetting.filter((b) => b.medewerker).map((b) => ({
+          medewerkerId: b.medewerkerId,
+          naam: [b.medewerker!.voornaam, b.medewerker!.tussenvoegsel, b.medewerker!.achternaam].filter(Boolean).join(" "),
+        })),
+      })),
+    ];
     for (const dienst of historischeDiensten) {
+      if (historischeDienstIsDubbel(dienst, reguliereDienstenVoorDeduplicatie)) continue;
       const medewerkerId = dienst.medewerkerId ?? "historisch:" + dienst.id;
       const dienstUren = Number(dienst.gewerkteUren);
       const dienstKosten = dienst.loonkosten == null ? null : Number(dienst.loonkosten);
