@@ -6,13 +6,13 @@ type Vestiging = { id: string; naam: string };
 type ImportRegel = {
   medewerkerNaam: string; datum: string; begintijd: string; eindtijd: string;
   pauzeMinuten: number; gewerkteUren: number; bronUren: number | null;
-  verschilUren: number | null; uurloon: number | null; loonkosten: number | null;
+  verschilUren: number | null; kostenBronAfwijking: number | null; uurloon: number | null; loonkosten: number | null;
   isEigenaar: boolean; bronTab: string; medewerkerId: string | null;
 };
 type Preview = {
   vestiging: string; periode: string; aantalDiensten: number; aantalNieuw: number;
   aantalDubbel: number; totaalUren: number; totaalLoonkosten: number;
-  aantalUrenVerschillen: number; regels: ImportRegel[];
+  aantalUrenVerschillen: number; aantalKostenVerschillen: number; regels: ImportRegel[];
 };
 
 const euro = (waarde: number | null) => waarde == null ? "—" : new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR" }).format(waarde);
@@ -92,11 +92,11 @@ export default function HistorischeImportClient({ vestigingen }: { vestigingen: 
           <div className="rounded-xl bg-slate-50 p-4"><p className="text-xs text-slate-500">Historische loonkosten</p><p className="mt-1 text-xl font-bold">{euro(preview.totaalLoonkosten)}</p></div>
         </div>
         <div className={preview.aantalUrenVerschillen ? "rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900" : "rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900"}>
-          {preview.aantalUrenVerschillen} verschil(len) tussen uren in Excel en de centrale ERP-pauzeberekening. {preview.aantalDubbel} dienst(en) bestaan al en worden niet opnieuw toegevoegd.
+          {preview.aantalUrenVerschillen} verschil(len) tussen Excel-uren en de ERP-pauzeberekening; {preview.aantalKostenVerschillen} afwijking(en) tussen de bronloonkosten en uurloon × Excel-uren. {preview.aantalDubbel} dienst(en) bestaan al en worden niet opnieuw toegevoegd.
         </div>
         <div className="overflow-x-auto">
           <table className="min-w-full text-left text-sm">
-            <thead><tr className="border-b text-xs uppercase text-slate-500"><th className="px-3 py-2">Medewerker</th><th className="px-3 py-2">Datum</th><th className="px-3 py-2">Tijd</th><th className="px-3 py-2">Pauze</th><th className="px-3 py-2">ERP-uren</th><th className="px-3 py-2">Excel-uren</th><th className="px-3 py-2">Uurloon</th><th className="px-3 py-2">Kosten</th></tr></thead>
+            <thead><tr className="border-b text-xs uppercase text-slate-500"><th className="px-3 py-2">Medewerker</th><th className="px-3 py-2">Datum</th><th className="px-3 py-2">Tijd</th><th className="px-3 py-2">Pauze</th><th className="px-3 py-2">ERP-uren</th><th className="px-3 py-2">Excel-uren</th><th className="px-3 py-2">Uurloon</th><th className="px-3 py-2">Kosten</th><th className="px-3 py-2">Kostencontrole</th></tr></thead>
             <tbody>{preview.regels.map((regel, index) => <tr key={regel.bronTab + regel.medewerkerNaam + regel.datum + regel.begintijd + index} className="border-b last:border-0">
               <td className="whitespace-nowrap px-3 py-2 font-medium">{regel.medewerkerNaam}{regel.isEigenaar ? " (eigenaar)" : ""}{!regel.medewerkerId && !regel.isEigenaar ? <span className="ml-1 text-xs text-slate-400">historische naam</span> : null}</td>
               <td className="whitespace-nowrap px-3 py-2">{new Intl.DateTimeFormat("nl-NL").format(new Date(regel.datum + "T12:00:00Z"))}</td>
@@ -106,14 +106,15 @@ export default function HistorischeImportClient({ vestigingen }: { vestigingen: 
               <td className={"px-3 py-2 " + (regel.verschilUren && Math.abs(regel.verschilUren) > 0.001 ? "font-semibold text-amber-700" : "")}>{regel.bronUren?.toLocaleString("nl-NL") ?? "—"}</td>
               <td className="whitespace-nowrap px-3 py-2">{euro(regel.uurloon)}</td>
               <td className="whitespace-nowrap px-3 py-2">{euro(regel.loonkosten)}</td>
+              <td className="whitespace-nowrap px-3 py-2 text-xs">{regel.kostenBronAfwijking != null && Math.abs(regel.kostenBronAfwijking) > 0.01 ? <span className="font-semibold text-amber-700">Bronverschil {euro(regel.kostenBronAfwijking)}</span> : "—"}</td>
             </tr>)}</tbody>
           </table>
         </div>
-        {preview.aantalUrenVerschillen > 0 && <label className="flex items-start gap-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-950">
+        {(preview.aantalUrenVerschillen > 0 || preview.aantalKostenVerschillen > 0) && <label className="flex items-start gap-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-950">
           <input type="checkbox" checked={bevestigVerschillen} onChange={(event) => setBevestigVerschillen(event.target.checked)} className="mt-0.5 h-4 w-4" />
-          Ik heb de verschillen gecontroleerd. De ERP-pauzeregels zijn leidend; ik bevestig dat de berekende uren worden opgeslagen.
+          Ik heb de verschillen in uren en kosten gecontroleerd. De ERP-pauzeregels zijn leidend; de opgegeven historische loonkosten blijven behouden en worden verdeeld over de diensten.
         </label>}
-        <button type="button" disabled={laden || preview.aantalNieuw === 0 || (preview.aantalUrenVerschillen > 0 && !bevestigVerschillen)} onClick={() => void verzend("import")} className="rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40">
+        <button type="button" disabled={laden || preview.aantalNieuw === 0 || ((preview.aantalUrenVerschillen > 0 || preview.aantalKostenVerschillen > 0) && !bevestigVerschillen)} onClick={() => void verzend("import")} className="rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40">
           {laden ? "Importeren…" : "Bevestig en importeer test"}
         </button>
       </section>}
