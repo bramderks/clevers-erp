@@ -557,7 +557,18 @@ async function haalPlanningOp(
     historischeDiensten: historischeDiensten
       .filter((dienst) => {
         const iso = isoWeekVanDatum(dienst.datum);
-        return iso.jaar === week.jaar && iso.weeknummer === week.weeknummer;
+        if (iso.jaar !== week.jaar || iso.weeknummer !== week.weeknummer) return false;
+        const naam = dienst.medewerkerNaam.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").trim().toLowerCase().replace(/\\s+/g, " ");
+        return !week.diensten.some((regulier) =>
+          regulier.begintijd.getTime() === dienst.begintijd.getTime() &&
+          regulier.eindtijd.getTime() === dienst.eindtijd.getTime() &&
+          regulier.bezetting.some((bezetting) => {
+            if (!bezetting.medewerker || bezetting.status === "AFGEZEGD") return false;
+            const reguliereNaam = [bezetting.medewerker.voornaam, bezetting.medewerker.tussenvoegsel, bezetting.medewerker.achternaam]
+              .filter(Boolean).join(" ").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").trim().toLowerCase().replace(/\\s+/g, " ");
+            return (dienst.medewerkerId != null && bezetting.medewerkerId === dienst.medewerkerId) || reguliereNaam === naam;
+          })
+        );
       })
       .map((dienst) => ({
         id: dienst.id,
