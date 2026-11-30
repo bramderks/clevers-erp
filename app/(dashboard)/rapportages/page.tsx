@@ -357,6 +357,78 @@ export default async function RapportagesPage({
     };
   }
 
+  // Voeg de geïmporteerde archiefdiensten toe aan de reguliere weekrapportage.
+  // Uurloon en loonkosten komen uit de historische momentopname en worden nooit
+  // opnieuw berekend met het actuele medewerkercontract.
+  if (vestigingId) {
+    const vierdeJanuari = new Date(Date.UTC(jaar, 0, 4));
+    const weekDag = vierdeJanuari.getUTCDay() || 7;
+    const startHistorischeWeek = new Date(Date.UTC(jaar, 0, 4 - weekDag + 1 + (weeknummer - 1) * 7));
+    const eindeHistorischeWeek = new Date(startHistorischeWeek);
+    eindeHistorischeWeek.setUTCDate(eindeHistorischeWeek.getUTCDate() + 7);
+    const historischeDiensten = await prisma.historischeDienst.findMany({
+      where: {
+        vestigingId,
+        datum: { gte: startHistorischeWeek, lt: eindeHistorischeWeek },
+        status: "GEWERKT",
+      },
+      orderBy: [{ datum: "asc" }, { begintijd: "asc" }],
+      select: {
+        id: true, medewerkerId: true, medewerkerNaam: true, datum: true,
+        begintijd: true, eindtijd: true, pauzeMinuten: true, gewerkteUren: true,
+        uurloon: true, loonkosten: true,
+      },
+    });
+
+    for (const dienst of historischeDiensten) {
+      const medewerkerId = dienst.medewerkerId ?? "historisch:" + dienst.id;
+      const dienstUren = Number(dienst.gewerkteUren);
+      const dienstKosten = dienst.loonkosten == null ? null : Number(dienst.loonkosten);
+      const dagSleutel = dienst.datum.toISOString().slice(0, 10);
+      const dag = bron.dagen.find((item) => item.datum.slice(0, 10) === dagSleutel);
+      if (dag) {
+        dag.uren += dienstUren;
+        if (dienstKosten == null) dag.ontbrekendUurloon += dienstUren;
+        else dag.kosten += dienstKosten;
+      } else {
+        bron.dagen.push({
+          datum: dagSleutel, uren: dienstUren, kosten: dienstKosten ?? 0,
+          ontbrekendUurloon: dienstKosten == null ? dienstUren : 0,
+        });
+      }
+
+      const medewerker = bron.medewerkers.find((item) => item.medewerkerId === medewerkerId);
+      if (medewerker) {
+        medewerker.uren += dienstUren;
+        if (dienstKosten != null) medewerker.kosten += dienstKosten;
+      } else {
+        bron.medewerkers.push({
+          medewerkerId, naam: dienst.medewerkerNaam, uren: dienstUren,
+          kosten: dienstKosten ?? 0, uurloon: dienst.uurloon == null ? null : Number(dienst.uurloon),
+        });
+      }
+
+      bron.diensten.push({
+        datum: dienst.datum.toISOString(),
+        begintijd: dienst.begintijd.toISOString(),
+        eindtijd: dienst.eindtijd.toISOString(),
+        pauzeMinuten: dienst.pauzeMinuten,
+        medewerkers: [{
+          medewerkerId, naam: dienst.medewerkerNaam,
+          uurloon: dienst.uurloon == null ? null : Number(dienst.uurloon),
+        }],
+      });
+      bron.totaalUren += dienstUren;
+      if (dienstKosten == null) bron.ontbrekendUurloon += 1;
+      else bron.totaalKosten += dienstKosten;
+    }
+    bron.dagen.sort((a, b) => a.datum.localeCompare(b.datum));
+    bron.medewerkers.sort((a, b) => b.kosten - a.kosten);
+    bron.diensten.sort((a, b) => a.begintijd.localeCompare(b.begintijd));
+    bron.gemiddeldUurloon = bron.totaalUren > 0 ? bron.totaalKosten / bron.totaalUren : 0;
+    bron.percentageOmzet = bron.omzet > 0 ? (bron.totaalKosten / bron.omzet) * 100 : null;
+  }
+
   const vorigeWeek = vestigingId
     ? await prisma.week.findUnique({
         where: {
