@@ -26,6 +26,7 @@ function publiek(gebruiker: any) {
     naam: gebruiker.naam,
     email: gebruiker.email,
     actief: gebruiker.actief,
+    magBestellen: gebruiker.medewerker?.magBestellen === true,
     rollen,
     eigenaar: rollen.some((naam) => ["eigenaar", "super admin"].includes(naam.trim().toLowerCase())),
     organisaties: relaties.map((r: any) => ({ id: r.organisatieId, naam: r.organisatie?.naam, rol: r.rol?.naam })),
@@ -54,11 +55,14 @@ export async function POST(request: Request) {
     });
 
     if (!gebruiker || !gebruiker.actief) return NextResponse.json({ message: "Ongeldige inloggegevens." }, { status: 401 });
+    if (!(await bcrypt.compare(wachtwoord, gebruiker.wachtwoordHash))) return NextResponse.json({ message: "Ongeldige inloggegevens." }, { status: 401 });
     const wachtOpEigenaar = gebruiker.medewerker?.status?.module === "MEDEWERKER" && gebruiker.medewerker.status.code === "AANGEMELD" && gebruiker.medewerker.actief === false;
     if (wachtOpEigenaar || (gebruiker.medewerker && (!gebruiker.medewerker.actief || gebruiker.medewerker.rollen.length === 0))) {
       return NextResponse.json({ message: "Je account is nog niet geactiveerd door de eigenaar." }, { status: 403 });
     }
-    if (!(await bcrypt.compare(wachtwoord, gebruiker.wachtwoordHash))) return NextResponse.json({ message: "Ongeldige inloggegevens." }, { status: 401 });
+    if (!gebruiker.medewerker || gebruiker.medewerker.magBestellen !== true) {
+      return NextResponse.json({ message: "Je hebt geen toestemming om de Clevers bestelapp te gebruiken. Vraag de eigenaar om deze toegang in je werknemersprofiel aan te zetten." }, { status: 403 });
+    }
 
     await prisma.systeemGebruiker.update({ where: { id: gebruiker.id }, data: { laatsteLoginOp: new Date() } });
     return NextResponse.json({ success: true, gebruiker: publiek(gebruiker) }, { headers: { "Cache-Control": "no-store" } });
@@ -78,8 +82,12 @@ export async function GET(request: Request) {
     include: {
       organisaties: { include: { organisatie: true, rol: true } },
       vestigingToegang: { include: { vestiging: true } },
+      medewerker: { select: { magBestellen: true } },
     },
   });
   if (!gebruiker || !gebruiker.actief) return NextResponse.json({ message: "Account niet actief." }, { status: 401 });
+  if (!gebruiker.medewerker || gebruiker.medewerker.magBestellen !== true) {
+    return NextResponse.json({ message: "Toegang tot de bestelapp is ingetrokken." }, { status: 403 });
+  }
   return NextResponse.json({ gebruiker: publiek(gebruiker) }, { headers: { "Cache-Control": "no-store" } });
 }
