@@ -803,7 +803,8 @@ export default async function MedewerkerPage({ params, searchParams }: PageProps
           )}
 
           {auditLogs.length > 0 && (
-            <Card title="Historie" description="Recente geregistreerde wijzigingen en acties op dit medewerkerprofiel.">
+            <div className={actieveTab === "contract" ? "mb-10" : ""}>
+              <Card title="Historie" description="Recente geregistreerde wijzigingen en acties op dit medewerkerprofiel.">
               <div className="space-y-0">
                 {auditLogs.map((log) => (
                   <div key={log.id} className="flex gap-3 border-l-2 border-slate-200 py-3 pl-4 first:pt-0">
@@ -817,7 +818,8 @@ export default async function MedewerkerPage({ params, searchParams }: PageProps
                   </div>
                 ))}
               </div>
-            </Card>
+              </Card>
+            </div>
           )}
 
           {actieveTab === "contract" && (
