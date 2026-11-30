@@ -332,7 +332,7 @@ export default async function ManagementbarometerPage({
         eindtijd: regulier.eindtijd,
         medewerkers: regulier.bezetting.filter((b) => b.medewerker).map((b) => ({
           medewerkerId: b.medewerkerId,
-          naam: [b.medewerker!.voornaam, b.medewerker!.tussenvoegsel, b.medewerker!.achternaam].filter(Boolean).join(" "),
+          naam: [b.medewerker!.voornaam, b.medewerker!.achternaam].filter(Boolean).join(" "),
         })),
       })),
       ...snapshotDiensten.filter((item) => item.begintijd && item.eindtijd).map((item) => ({
