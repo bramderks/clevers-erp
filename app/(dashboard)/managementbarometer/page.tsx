@@ -279,6 +279,68 @@ export default async function ManagementbarometerPage({
     }
   }
 
+  // Historische diensten uit de aparte archiefregistratie worden naast de
+  // bestaande snapshots toegevoegd. Daardoor blijven oude uurloon- en
+  // kostenmomentopnames zichtbaar zonder de bevroren weekomzet aan te passen.
+  const historischeDiensten = await prisma.historischeDienst.findMany({
+    where: {
+      vestigingId: { in: vestigingIds },
+      datum: { gte: new Date(Date.UTC(jaar, 0, 1)), lt: new Date(Date.UTC(jaar + 1, 0, 1)) },
+      status: "GEWERKT",
+    },
+    select: {
+      vestigingId: true, medewerkerId: true, medewerkerNaam: true, datum: true,
+      gewerkteUren: true, uurloon: true, loonkosten: true,
+    },
+  });
+  const historischeWeekMap = new Map<string, {
+    vestigingId: string; vestigingNaam: string; weeknummer: number;
+    uren: number; kosten: number; ontbrekendUurloon: number;
+  }>();
+  const naamPerVestiging = new Map(toegankelijkeVestigingen.map((vestiging) => [vestiging.id, vestiging.naam]));
+  for (const dienst of historischeDiensten) {
+    const { weeknummer } = getISOWeek(dienst.datum);
+    const sleutel = dienst.vestigingId + "-" + weeknummer;
+    const week = historischeWeekMap.get(sleutel) ?? {
+      vestigingId: dienst.vestigingId,
+      vestigingNaam: naamPerVestiging.get(dienst.vestigingId) ?? "Vestiging",
+      weeknummer, uren: 0, kosten: 0, ontbrekendUurloon: 0,
+    };
+    const dienstUren = Number(dienst.gewerkteUren);
+    week.uren += dienstUren;
+    if (dienst.loonkosten == null) week.ontbrekendUurloon += 1;
+    else week.kosten += Number(dienst.loonkosten);
+    historischeWeekMap.set(sleutel, week);
+
+    const medewerkerSleutel = dienst.medewerkerId ?? "historisch:" + dienst.vestigingId + ":" + dienst.medewerkerNaam.trim().toLowerCase();
+    const medewerker = medewerkersMap.get(medewerkerSleutel) ?? {
+      medewerkerId: medewerkerSleutel, naam: dienst.medewerkerNaam, uren: 0, dagen: new Set<string>(),
+    };
+    medewerker.uren += dienstUren;
+    medewerker.dagen.add(dienst.datum.toISOString().slice(0, 10));
+    medewerkersMap.set(medewerkerSleutel, medewerker);
+  }
+  for (const historisch of historischeWeekMap.values()) {
+    const bestaand = vestigingWeken.find((week) => week.vestigingId === historisch.vestigingId && week.weeknummer === historisch.weeknummer);
+    if (bestaand) {
+      bestaand.uren += historisch.uren;
+      bestaand.kosten += historisch.kosten;
+      bestaand.ontbrekendUurloon += historisch.ontbrekendUurloon;
+      bestaand.percentage = bestaand.omzet > 0 ? bestaand.kosten / bestaand.omzet * 100 : null;
+      const budget = bestaand.omzet * (doelPercentage / 100);
+      bestaand.besparingEuro = bestaand.omzet > 0 && historisch.ontbrekendUurloon === 0 ? budget - bestaand.kosten : 0;
+      const gemiddeld = bestaand.uren > 0 ? bestaand.kosten / bestaand.uren : 0;
+      bestaand.besparingUren = gemiddeld > 0 ? bestaand.besparingEuro / gemiddeld : 0;
+    } else {
+      vestigingWeken.push({
+        vestigingId: historisch.vestigingId, vestigingNaam: historisch.vestigingNaam,
+        weeknummer: historisch.weeknummer, omzet: 0, uren: historisch.uren,
+        kosten: historisch.kosten, percentage: null, besparingEuro: 0, besparingUren: 0,
+        ontbrekendUurloon: historisch.ontbrekendUurloon,
+      });
+    }
+  }
+
   const weekMap = new Map<number, {
     weeknummer: number; omzet: number; uren: number; kosten: number; besparingEuro: number;
     besparingUren: number; vestigingen: Set<string>; onvolledig: boolean;
