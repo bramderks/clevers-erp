@@ -98,6 +98,12 @@ async function parseBestand(file: File, vestigingId: string): Promise<ImportRege
       const row = rows[rijIndex] ?? [];
       const medewerkerNaam = typeof row[0] === "string" ? row[0].trim() : "";
       if (!medewerkerNaam || medewerkerNaam === "0") continue;
+
+      const diensten: Array<{
+        datum: string; begintijd: string; eindtijd: string; pauzeMinuten: number;
+        gewerkteUren: number; bronUren: number | null; verschilUren: number | null;
+        bronTab: string; bronRij: number; importSleutel: string;
+      }> = [];
       for (const kolom of kolommen) {
         const tijd = getTijd(row[kolom]);
         if (!tijd) continue;
@@ -108,30 +114,53 @@ async function parseBestand(file: File, vestigingId: string): Promise<ImportRege
         if (week.jaar !== JAAR || (tab === "Week 35" && week.weeknummer !== 35) || (tab === "Week 36" && (week.weeknummer !== 36 || datum !== "2026-08-31"))) {
           throw new Error(`De datum ${datum} valt buiten de afgesproken testperiode.`);
         }
-
         const begintijd = nederlandseDatumTijd(datum, tijd.start);
         const eindtijd = nederlandseDatumTijd(datum, tijd.einde);
         const berekening = berekenGewerkteUren(begintijd, eindtijd);
         const bronUrenRaw = row[kolom + 1];
         const bronUren = typeof bronUrenRaw === "number" && Number.isFinite(bronUrenRaw) ? bronUrenRaw : null;
-        const verschilUren = bronUren == null ? null : Number((berekening.gewerkteUren - bronUren).toFixed(2));
-        const isEigenaar = EIGENAREN.has(normNaam(medewerkerNaam));
-        const bronUurloon = typeof row[17] === "number" && Number.isFinite(row[17]) ? row[17] : null;
-        const bronKosten = typeof row[19] === "number" && Number.isFinite(row[19]) ? row[19] : null;
-        const urenTotaalMedewerker = typeof row[15] === "number" && row[15] > 0 ? row[15] : null;
-        const uurloon = isEigenaar ? 0 : (bronUurloon ?? (bronKosten != null && urenTotaalMedewerker ? bronKosten / urenTotaalMedewerker : null));
-        const loonkosten = isEigenaar ? 0 : (uurloon == null ? null : Number((berekening.gewerkteUren * uurloon).toFixed(2)));
-        const naamKey = normNaam(medewerkerNaam);
-        const medewerkerId = dubbelzinnigeNamen.has(naamKey) ? null : (medewerkerIds.get(naamKey) ?? null);
-        const importSleutel = [JAAR, tab, naamKey, datum, tijd.start, tijd.einde].join("|");
-
-        regels.push({
-          medewerkerNaam, medewerkerId, datum, begintijd: tijd.start, eindtijd: tijd.einde,
+        diensten.push({
+          datum, begintijd: tijd.start, eindtijd: tijd.einde,
           pauzeMinuten: berekening.pauzeMinuten, gewerkteUren: berekening.gewerkteUren,
-          bronUren, verschilUren, uurloon, loonkosten, isEigenaar, bronTab: tab,
-          bronRij: rijIndex + 1, importSleutel,
+          bronUren, verschilUren: bronUren == null ? null : Number((berekening.gewerkteUren - bronUren).toFixed(2)),
+          bronTab: tab, bronRij: rijIndex + 1,
+          importSleutel: [JAAR, tab, normNaam(medewerkerNaam), datum, tijd.start, tijd.einde].join("|"),
         });
       }
+      if (diensten.length === 0) continue;
+
+      const isEigenaar = EIGENAREN.has(normNaam(medewerkerNaam));
+      const bronUurloon = typeof row[17] === "number" && Number.isFinite(row[17]) ? row[17] : null;
+      const bronKosten = typeof row[19] === "number" && Number.isFinite(row[19]) ? row[19] : null;
+      const urenTotaalMedewerker = diensten.reduce((t, dienst) => t + dienst.gewerkteUren, 0);
+      const uurloon = isEigenaar ? 0 : (bronUurloon ?? (bronKosten != null && urenTotaalMedewerker > 0 ? bronKosten / urenTotaalMedewerker : null));
+      const naamKey = normNaam(medewerkerNaam);
+      const medewerkerId = dubbelzinnigeNamen.has(naamKey) ? null : (medewerkerIds.get(naamKey) ?? null);
+
+      // Week 35 bevat per medewerker de totale historische loonkosten in kolom T.
+      // Verdeel dat bestaande totaal over de diensten; zo blijft de bronkostenpost exact behouden.
+      // Voor 31 augustus uit week 36 gebruiken we uitsluitend de uren van die maandag,
+      // omdat kolom T daar ook de overige dagen van week 36 bevat.
+      const kostenPerDienst: number[] = [];
+      if (isEigenaar) {
+        diensten.forEach(() => kostenPerDienst.push(0));
+      } else if (tab === "Week 35" && bronKosten != null) {
+        let toegewezen = 0;
+        diensten.forEach((dienst, index) => {
+          const kosten = index === diensten.length - 1
+            ? Number((bronKosten - toegewezen).toFixed(2))
+            : Number((bronKosten * dienst.gewerkteUren / (urenTotaalMedewerker || 1)).toFixed(2));
+          kostenPerDienst.push(kosten);
+          toegewezen += kosten;
+        });
+      } else {
+        diensten.forEach((dienst) => kostenPerDienst.push(uurloon == null ? null as unknown as number : Number((dienst.gewerkteUren * uurloon).toFixed(2))));
+      }
+
+      diensten.forEach((dienst, index) => regels.push({
+        ...dienst, medewerkerNaam, medewerkerId, uurloon,
+        loonkosten: kostenPerDienst[index] ?? null, isEigenaar,
+      }));
     }
   }
   return regels;
