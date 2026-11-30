@@ -688,6 +688,31 @@ export async function PATCH(
         );
       }
 
+      if (data.magBestellen !== undefined) {
+        if (!isEigenaar) {
+          return NextResponse.json(
+            { error: "Alleen een eigenaar mag toegang tot de bestelapp beheren." },
+            { status: 403 },
+          );
+        }
+        if (typeof data.magBestellen !== "boolean") {
+          throw new Error("De bestelapp-toestemming moet aan of uit zijn.");
+        }
+        await prisma.medewerker.update({
+          where: { id },
+          data: { magBestellen: data.magBestellen },
+        });
+        await prisma.auditLog.create({
+          data: {
+            systeemGebruikerId: gebruiker.id,
+            module: "MEDEWERKERS",
+            actie: data.magBestellen ? "BESTELAPP_TOEGANG_TOEGEKEND" : "BESTELAPP_TOEGANG_INGETROKKEN",
+            recordId: id,
+            details: { medewerkerId: id, magBestellen: data.magBestellen },
+          },
+        });
+      }
+
       return NextResponse.json({
         id: resultaat.id,
         section,

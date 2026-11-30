@@ -90,6 +90,7 @@ type Medewerker = {
   rollen: Rol[];
 
   tags: Tag[];
+  magBestellen: boolean;
 };
 
 type Props = {
@@ -102,6 +103,7 @@ type Props = {
   beschikbareRollen?: Rol[];
 
   beschikbareTags?: Tag[];
+  magBestellenBeheer?: boolean;
 };
 
 type FormState = {
@@ -257,6 +259,7 @@ export default function MedewerkerTabBewerken({
   beschikbareVestigingen,
   beschikbareRollen,
   beschikbareTags,
+  magBestellenBeheer = false,
 }: Props) {
   const router =
     useRouter();
@@ -326,6 +329,8 @@ export default function MedewerkerTabBewerken({
       (tag) => tag.id,
     ),
   );
+
+  const [magBestellen, setMagBestellen] = useState(medewerker.magBestellen);
 
   const [saving, setSaving] =
     useState(false);
@@ -619,6 +624,8 @@ export default function MedewerkerTabBewerken({
 
         data.tagIds =
           geselecteerdeTags;
+
+        if (magBestellenBeheer) data.magBestellen = magBestellen;
       }
 
       /*
@@ -1089,6 +1096,34 @@ export default function MedewerkerTabBewerken({
               </div>
             )}
           </div>
+
+          {magBestellenBeheer && (
+            <div className="border-t border-slate-200 pt-8">
+              <div>
+                <h3 className="text-base font-semibold text-slate-900">Toegang bestelapp</h3>
+                <p className="mt-1 text-sm text-slate-500">
+                  Geef deze medewerker toestemming om met het eigen ERP-account in te loggen op de Clevers bestelapp.
+                  Zonder deze toestemming blijft de bestelapp geblokkeerd.
+                </p>
+              </div>
+              <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-white p-4">
+                <input
+                  type="checkbox"
+                  checked={magBestellen}
+                  onChange={(event) => {
+                    setMagBestellen(event.target.checked);
+                    setError("");
+                  }}
+                  disabled={saving}
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300"
+                />
+                <span>
+                  <span className="block text-sm font-medium text-slate-800">Mag bestellen en de bestelapp gebruiken</span>
+                  <span className="mt-1 block text-xs text-slate-500">Deze toestemming wordt bij het inloggen en bij iedere beveiligde aanvraag gecontroleerd.</span>
+                </span>
+              </label>
+            </div>
+          )}
 
           {/* ====================================================
               PLANNINGSTAGS
