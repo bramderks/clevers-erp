@@ -532,8 +532,47 @@ async function haalPlanningOp(
     }
   }
 
+  const jaren = weken.map((week) => week.jaar);
+  const historischeDiensten = jaren.length > 0
+    ? await prisma.historischeDienst.findMany({
+        where: {
+          vestigingId,
+          status: "GEWERKT",
+          datum: {
+            gte: new Date(Date.UTC(Math.min(...jaren), 0, 1)),
+            lt: new Date(Date.UTC(Math.max(...jaren) + 1, 0, 1)),
+          },
+        },
+        orderBy: [{ datum: "asc" }, { begintijd: "asc" }],
+        select: {
+          id: true, medewerkerNaam: true, datum: true, begintijd: true, eindtijd: true,
+          pauzeMinuten: true, gewerkteUren: true, uurloon: true, loonkosten: true,
+          isEigenaar: true,
+        },
+      })
+    : [];
+
   return weken.map((week) => ({
     ...week,
+    historischeDiensten: historischeDiensten
+      .filter((dienst) => {
+        const iso = isoWeekVanDatum(dienst.datum);
+        return iso.jaar === week.jaar && iso.weeknummer === week.weeknummer;
+      })
+      .map((dienst) => ({
+        id: dienst.id,
+        medewerkerNaam: dienst.medewerkerNaam,
+        datum: dienst.datum.toISOString(),
+        begintijd: dienst.begintijd.toISOString(),
+        eindtijd: dienst.eindtijd.toISOString(),
+        pauzeMinuten: dienst.pauzeMinuten,
+        gewerkteUren: Number(dienst.gewerkteUren),
+        ...(magFinancieel ? {
+          uurloon: dienst.uurloon == null ? null : Number(dienst.uurloon),
+          loonkosten: dienst.loonkosten == null ? null : Number(dienst.loonkosten),
+          isEigenaar: dienst.isEigenaar,
+        } : {}),
+      })),
     loonkostenWeek: magFinancieel && week.loonkostenWeek
       ? {
           omzet: Number(week.loonkostenWeek.omzet),
