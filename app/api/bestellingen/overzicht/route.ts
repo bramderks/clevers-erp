@@ -56,12 +56,14 @@ export async function GET(request: NextRequest) {
   }
 
   const totaalGeteld = laatsteTelling?.regels.reduce((som, regel) => som + Number(regel.geteld), 0) ?? 0;
+  const geteldPerProduct = new Map((laatsteTelling?.regels ?? []).map((regel) => [regel.productId, Number(regel.geteld)]));
   return NextResponse.json({
     vestiging,
     config,
     producten: producten.map((relatie) => ({
       id: relatie.product.id,
       naam: relatie.product.naam,
+      actueleVoorraad: geteldPerProduct.get(relatie.product.id) ?? null,
       type: relatie.product.productType.naam,
       bestelEenheid: relatie.product.bestelEenheid,
       voorraadEenheid: relatie.product.voorraadEenheid,
