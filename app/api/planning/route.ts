@@ -442,6 +442,49 @@ async function haalPlanningOp(
     ? await isEigenaar(vestigingVoorRechten.organisatieId)
     : false;
 
+  // Zorg dat ook weken met uitsluitend geïmporteerde historische diensten
+  // als afgesloten week in het gewone planbord bestaan.
+  const historischeDatums = await prisma.historischeDienst.findMany({
+    where: { vestigingId, status: "GEWERKT" },
+    select: { datum: true },
+  });
+  const historischeWeekMap = new Map<string, { jaar: number; weeknummer: number }>();
+  for (const item of historischeDatums) {
+    const iso = isoWeekVanDatum(item.datum);
+    historischeWeekMap.set(`${iso.jaar}-${iso.weeknummer}`, iso);
+  }
+  const historischeWeekSleutels = Array.from(historischeWeekMap.values());
+  if (historischeWeekSleutels.length > 0) {
+    const bestaandeHistorischeWeken = await prisma.week.findMany({
+      where: {
+        vestigingId,
+        OR: historischeWeekSleutels.map((item) => ({
+          jaar: item.jaar,
+          weeknummer: item.weeknummer,
+        })),
+      },
+      select: { jaar: true, weeknummer: true },
+    });
+    const bestaandeSleutels = new Set(
+      bestaandeHistorischeWeken.map((item) => `${item.jaar}-${item.weeknummer}`),
+    );
+    const ontbrekendeWeken = historischeWeekSleutels.filter(
+      (item) => !bestaandeSleutels.has(`${item.jaar}-${item.weeknummer}`),
+    );
+    if (ontbrekendeWeken.length > 0) {
+      await prisma.week.createMany({
+        data: ontbrekendeWeken.map((item) => ({
+          vestigingId,
+          jaar: item.jaar,
+          weeknummer: item.weeknummer,
+          status: "AFGESLOTEN",
+          beschikbaarheidDeadline: berekenBeschikbaarheidDeadline(item.jaar, item.weeknummer),
+        })),
+        skipDuplicates: true,
+      });
+    }
+  }
+
   const weken = await prisma.week.findMany({
     where: {
       vestigingId,
