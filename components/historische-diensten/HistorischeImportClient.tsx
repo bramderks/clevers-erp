@@ -91,7 +91,7 @@ export default function HistorischeImportClient({ vestigingen }: { vestigingen: 
           <div className="rounded-xl bg-slate-50 p-4"><p className="text-xs text-slate-500">Gewerkte uren volgens ERP</p><p className="mt-1 text-xl font-bold">{preview.totaalUren.toLocaleString("nl-NL")}</p></div>
           <div className="rounded-xl bg-slate-50 p-4"><p className="text-xs text-slate-500">Historische loonkosten</p><p className="mt-1 text-xl font-bold">{euro(preview.totaalLoonkosten)}</p></div>
         </div>
-        <div className={preview.aantalUrenVerschillen ? "rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900" : "rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900"}>
+        <div className={preview.aantalUrenVerschillen > 0 || preview.aantalKostenVerschillen > 0 ? "rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900" : "rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900"}>
           {preview.aantalUrenVerschillen} verschil(len) tussen Excel-uren en de ERP-pauzeberekening; {preview.aantalKostenVerschillen} afwijking(en) tussen de bronloonkosten en uurloon × Excel-uren. {preview.aantalDubbel} dienst(en) bestaan al en worden niet opnieuw toegevoegd.
         </div>
         <div className="overflow-x-auto">
