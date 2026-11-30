@@ -5,6 +5,29 @@ import { berekenGewerkteUren } from "@/lib/verloning/pauze";
 import { berekenUniekeUrenPerInterval } from "@/lib/verloning/overlappendeUren";
 import { begrensRapportageRegels } from "@/lib/contracturen/berekening";
 
+function getISOWeek(datum: Date) {
+  const d = new Date(Date.UTC(datum.getUTCFullYear(), datum.getUTCMonth(), datum.getUTCDate()));
+  const dag = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - dag);
+  const jaar = d.getUTCFullYear();
+  const eerste = new Date(Date.UTC(jaar, 0, 4));
+  const eersteDag = eerste.getUTCDay() || 7;
+  return { jaar, weeknummer: Math.ceil((((d.getTime() - eerste.getTime()) / 86400000) + eersteDag - 1) / 7) };
+}
+
+function datumVanLokaleBegintijd(begintijd: Date) {
+  const delen = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(begintijd);
+  const jaar = delen.find((d) => d.type === "year")?.value;
+  const maand = delen.find((d) => d.type === "month")?.value;
+  const dag = delen.find((d) => d.type === "day")?.value;
+  return new Date(Date.UTC(Number(jaar), Number(maand) - 1, Number(dag)));
+}
+
+function dienstValtInWeek(dienst: { begintijd: Date }, jaar: number, weeknummer: number) {
+  const iso = getISOWeek(datumVanLokaleBegintijd(dienst.begintijd));
+  return iso.jaar === jaar && iso.weeknummer === weeknummer;
+}
+
 function uurloonVoorDienst(
   medewerker: {
     uurloon: unknown;
@@ -111,6 +134,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const actueleWeekDiensten = week.diensten.filter((dienst) => dienstValtInWeek(dienst, jaar, weeknummer));
+
     if (!(await isEigenaar(week.vestiging.organisatieId))) {
       return NextResponse.json({ error: "Geen toegang tot deze vestiging." }, { status: 403 });
     }
@@ -148,7 +173,7 @@ export async function POST(request: NextRequest) {
     }
 
     const urenPerBezetting = berekenUniekeUrenPerInterval(
-      week.diensten.flatMap((dienst) =>
+      actueleWeekDiensten.flatMap((dienst) =>
         dienst.bezetting
           .filter((bezetting) => bezetting.medewerker)
           .map((bezetting) => ({
@@ -163,7 +188,7 @@ export async function POST(request: NextRequest) {
       berekenGewerkteUren,
     );
 
-    const regels = week.diensten.flatMap((dienst) =>
+    const regels = actueleWeekDiensten.flatMap((dienst) =>
       dienst.bezetting
         .filter((bezetting) => bezetting.medewerker)
         .map((bezetting) => {
@@ -232,7 +257,7 @@ export async function POST(request: NextRequest) {
     const gemiddeldUurloon = urenMetLoon ? totaalKosten / urenMetLoon : 0;
     const percentageOmzet = omzet > 0 ? (totaalKosten / omzet) * 100 : null;
 
-    const diensten = week.diensten.map((dienst) => ({
+    const diensten = actueleWeekDiensten.map((dienst) => ({
       datum: dienst.datum.toISOString(),
       begintijd: dienst.begintijd.toISOString(),
       eindtijd: dienst.eindtijd.toISOString(),
@@ -261,7 +286,7 @@ export async function POST(request: NextRequest) {
       // geplande uren. Maak daarom voor iedere bezette dienst een
       // urenregistratie aan als die nog niet bestaat. Bestaande registraties
       // (ook DEFINITIEF/AFGEKEURD) worden nooit overschreven.
-      const urenRegistraties = week.diensten.flatMap((dienst) =>
+      const urenRegistraties = actueleWeekDiensten.flatMap((dienst) =>
         dienst.bezetting
           .filter((bezetting) => bezetting.medewerker)
           .map((bezetting) => {
