@@ -329,15 +329,33 @@ export default async function ManagementbarometerPage({
     // week al omzet in ERP bestaat. Zo blijft een historische week zonder
     // omzetimport zichtbaar, maar vervuilt deze het jaarpercentage niet.
     const bestaand = vestigingWeken.find((week) => week.vestigingId === historisch.vestigingId && week.weeknummer === historisch.weeknummer);
-    if (!bestaand || bestaand.omzet <= 0) continue;
-    bestaand.uren += historisch.uren;
-    bestaand.kosten += historisch.kosten;
-    bestaand.ontbrekendUurloon += historisch.ontbrekendUurloon;
-    bestaand.percentage = bestaand.kosten / bestaand.omzet * 100;
-    const budget = bestaand.omzet * (doelPercentage / 100);
-    bestaand.besparingEuro = historisch.ontbrekendUurloon === 0 ? budget - bestaand.kosten : 0;
-    const gemiddeld = bestaand.uren > 0 ? bestaand.kosten / bestaand.uren : 0;
-    bestaand.besparingUren = gemiddeld > 0 ? bestaand.besparingEuro / gemiddeld : 0;
+    const bronWeek = weken.find((week) => week.vestigingId === historisch.vestigingId && week.weeknummer === historisch.weeknummer);
+    const omzet = Number(bronWeek?.loonkostenWeek?.omzet) || 0;
+    if (bestaand) {
+      if (bestaand.omzet <= 0) continue;
+      bestaand.uren += historisch.uren;
+      bestaand.kosten += historisch.kosten;
+      bestaand.ontbrekendUurloon += historisch.ontbrekendUurloon;
+      bestaand.percentage = bestaand.kosten / bestaand.omzet * 100;
+      const budget = bestaand.omzet * (doelPercentage / 100);
+      bestaand.besparingEuro = historisch.ontbrekendUurloon === 0 ? budget - bestaand.kosten : 0;
+      const gemiddeld = bestaand.uren > 0 ? bestaand.kosten / bestaand.uren : 0;
+      bestaand.besparingUren = gemiddeld > 0 ? bestaand.besparingEuro / gemiddeld : 0;
+    } else if (omzet > 0) {
+      const urenTotaal = historisch.uren;
+      const kostenTotaal = historisch.kosten;
+      const budget = omzet * (doelPercentage / 100);
+      const percentageHistorisch = kostenTotaal / omzet * 100;
+      const besparing = historisch.ontbrekendUurloon === 0 ? budget - kostenTotaal : 0;
+      const gemiddeld = urenTotaal > 0 ? kostenTotaal / urenTotaal : 0;
+      vestigingWeken.push({
+        vestigingId: historisch.vestigingId, vestigingNaam: historisch.vestigingNaam,
+        weeknummer: historisch.weeknummer, omzet, uren: urenTotaal,
+        kosten: kostenTotaal, percentage: percentageHistorisch, besparingEuro: besparing,
+        besparingUren: gemiddeld > 0 ? besparing / gemiddeld : 0,
+        ontbrekendUurloon: historisch.ontbrekendUurloon,
+      });
+    }
   }
 
   const weekMap = new Map<number, {
