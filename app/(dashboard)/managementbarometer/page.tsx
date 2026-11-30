@@ -125,8 +125,8 @@ export default async function ManagementbarometerPage({
       snapshot = loonkosten.snapshot as unknown as WeekSnapshot;
       // Versie 5 bevat al de historische medewerker- en dienstgegevens die
       // ook de reguliere loonkostenrapportage als betrouwbare bron accepteert.
-      // Alleen oudere/incomplete snapshots overslaan; de weektotalen zelf
-      // blijven uit de opgeslagen LoonkostenWeek komen.
+      // Oudere of incomplete snapshots niet als historische bron gebruiken.
+      if ((snapshot.versie ?? 0) < 5 || !Array.isArray(snapshot.medewerkers) || !Array.isArray(snapshot.diensten)) continue;
       totaalUren = Number(loonkosten.totaalUren) || 0;
       kosten = Number(loonkosten.totaalKosten) || 0;
       gemiddeldUurloon = Number(loonkosten.gemiddeldUurloon) || (totaalUren > 0 ? kosten / totaalUren : 0);
