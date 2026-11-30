@@ -545,7 +545,7 @@ async function haalPlanningOp(
         },
         orderBy: [{ datum: "asc" }, { begintijd: "asc" }],
         select: {
-          id: true, medewerkerNaam: true, datum: true, begintijd: true, eindtijd: true,
+          id: true, medewerkerId: true, medewerkerNaam: true, datum: true, begintijd: true, eindtijd: true,
           pauzeMinuten: true, gewerkteUren: true, uurloon: true, loonkosten: true,
           isEigenaar: true,
         },
