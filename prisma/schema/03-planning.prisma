@@ -521,7 +521,7 @@ model HistorischeDienst {
   gewerkteUren Decimal @db.Decimal(6, 2)
 
   uurloon Decimal? @db.Decimal(8, 2)
-  loonkosten Decimal? @db.Decimal(12, 2)
+  loonkosten Decimal? @db.Decimal(12, 4)
   isEigenaar Boolean @default(false)
 
   status String @default("GEWERKT")
@@ -547,7 +547,7 @@ model HistorischeImportBatch {
   status String @default("VOLTOOID")
   aantalDiensten Int @default(0)
   totaalUren Decimal @default(0) @db.Decimal(10, 2)
-  totaalLoonkosten Decimal @default(0) @db.Decimal(12, 2)
+  totaalLoonkosten Decimal @default(0) @db.Decimal(12, 4)
   aangemaaktDoorId String?
   aangemaaktOp DateTime @default(now())
 
