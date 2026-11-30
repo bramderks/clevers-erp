@@ -415,7 +415,7 @@ export default async function RapportagesPage({
         eindtijd: dienst.eindtijd,
         medewerkers: dienst.bezetting.filter((b) => b.medewerker).map((b) => ({
           medewerkerId: b.medewerkerId,
-          naam: [b.medewerker!.voornaam, b.medewerker!.tussenvoegsel, b.medewerker!.achternaam].filter(Boolean).join(" "),
+          naam: [b.medewerker!.voornaam, b.medewerker!.achternaam].filter(Boolean).join(" "),
         })),
       })),
     ];
