@@ -8,6 +8,7 @@ interface ExterneTellingRegel {
   productNaam: string;
   productAlternatieveNamen?: string[];
   geteld: number;
+  minimumVoorraad?: number;
   buffer?: number;
   besteld?: number;
 }
@@ -59,7 +60,8 @@ function valideer(body: ExterneTellingRequest): string | null {
   for (const regel of body.regels) {
     if (!regel.productNaam?.trim()) return "Een productnaam ontbreekt.";
     if (!isGeldigGetal(regel.geteld)) return `Ongeldig geteld aantal voor ${regel.productNaam}.`;
-    if (regel.buffer !== undefined && !isGeldigGetal(regel.buffer)) return `Ongeldige buffer voor ${regel.productNaam}.`;
+    if (regel.minimumVoorraad !== undefined && !isGeldigGetal(regel.minimumVoorraad)) return `Ongeldige minimumvoorraad voor ${regel.productNaam}.`;
+    if (regel.buffer !== undefined && !isGeldigGetal(regel.buffer)) return `Ongeldige legacy-buffer voor ${regel.productNaam}.`;
     if (regel.besteld !== undefined && !isGeldigGetal(regel.besteld)) return `Ongeldige bestelhoeveelheid voor ${regel.productNaam}.`;
 
     const productNamenVoorRegel = [
@@ -81,6 +83,29 @@ function valideer(body: ExterneTellingRequest): string | null {
   return null;
 }
 
+export async function GET(request: Request) {
+  const geheim = process.env.CLEVERS_TELLING_SYNC_SECRET;
+  if (!geheim) return NextResponse.json({ fout: "Externe tellingkoppeling is niet geconfigureerd." }, { status: 503 });
+  const ontvangenToken = request.headers.get("authorization")?.replace(/^Bearer\\s+/i, "") ?? null;
+  if (!veiligeVergelijking(ontvangenToken, geheim)) return NextResponse.json({ fout: "Niet geautoriseerd." }, { status: 401 });
+  const vestigingCode = new URL(request.url).searchParams.get("vestigingCode")?.trim();
+  if (!vestigingCode) return NextResponse.json({ fout: "Vestiging ontbreekt." }, { status: 400 });
+  const vestigingen = await prisma.vestiging.findMany({
+    where: { actief: true, OR: [{ code: { equals: vestigingCode, mode: "insensitive" } }, { naam: { equals: vestigingCode, mode: "insensitive" } }] },
+    select: { id: true, code: true, naam: true },
+  });
+  if (vestigingen.length !== 1) return NextResponse.json({ fout: "Vestiging kon niet eenduidig worden gekoppeld." }, { status: 422 });
+  const vestiging = vestigingen[0];
+  const producten = await prisma.vestigingProduct.findMany({
+    where: { vestigingId: vestiging.id, actief: true, product: { actief: true } },
+    select: { product: { select: { naam: true } }, minimumVoorraad: true },
+    orderBy: { product: { naam: "asc" } },
+  });
+  return NextResponse.json({
+    vestiging: { code: vestiging.code, naam: vestiging.naam },
+    producten: producten.map((regel) => ({ naam: regel.product.naam, minimumVoorraad: regel.minimumVoorraad === null ? null : Number(regel.minimumVoorraad) })),
+  }, { headers: { "Cache-Control": "no-store" } });
+}
 export async function POST(request: Request) {
   const geheim = process.env.CLEVERS_TELLING_SYNC_SECRET;
 
@@ -194,7 +219,7 @@ export async function POST(request: Request) {
       return {
         productId: matches[0],
         geteld: regel.geteld,
-        advies: regel.buffer ?? null,
+        advies: regel.minimumVoorraad ?? regel.buffer ?? null,
         bestelling: regel.besteld ?? null,
       };
     });

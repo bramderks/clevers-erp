@@ -9,11 +9,6 @@ const DEFAULT_CONFIG = {
   mlPerBol: 90,
   verkoopprijsPerBol: 2.05,
   vasteHardlopers: 0,
-  seizoenen: [
-    { code: "VOOR", naam: "Voorseizoen", startMaand: 3, eindMaand: 5, bufferPercentage: 20 },
-    { code: "HOOG", naam: "Hoogseizoen", startMaand: 6, eindMaand: 8, bufferPercentage: 15 },
-    { code: "NA", naam: "Naseizoen", startMaand: 9, eindMaand: 11, bufferPercentage: 20 },
-  ],
 };
 
 export async function GET(request: NextRequest) {
@@ -52,7 +47,7 @@ export async function GET(request: NextRequest) {
     : {};
   let config = { ...DEFAULT_CONFIG, ...branchDefaults };
   if (instelling?.waarde) {
-    try { config = { ...config, ...JSON.parse(instelling.waarde) }; } catch { /* use safe defaults */ }
+    try { const opgeslagen = JSON.parse(instelling.waarde); const { seizoenen: _oudeBuffers, ...zonderOudeBuffers } = opgeslagen; config = { ...config, ...zonderOudeBuffers }; } catch { /* use safe defaults */ }
   }
 
   const totaalGeteld = laatsteTelling?.regels.reduce((som, regel) => som + Number(regel.geteld), 0) ?? 0;
@@ -68,7 +63,6 @@ export async function GET(request: NextRequest) {
       bestelEenheid: relatie.product.bestelEenheid,
       voorraadEenheid: relatie.product.voorraadEenheid,
       minimumVoorraad: relatie.minimumVoorraad === null ? null : Number(relatie.minimumVoorraad),
-      bufferVoorraad: relatie.bufferVoorraad === null ? null : Number(relatie.bufferVoorraad),
     })),
     bestellingen: bestellingen.map((bestelling) => ({
       id: bestelling.id,

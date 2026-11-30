@@ -10,11 +10,6 @@ function valideer(config: any): string | null {
   if (!Number.isInteger(config?.mlPerBol) || config.mlPerBol < 1 || config.mlPerBol > 1000) return "Ml per bol is ongeldig.";
   if (typeof config?.verkoopprijsPerBol !== "number" || !Number.isFinite(config.verkoopprijsPerBol) || config.verkoopprijsPerBol < 0 || config.verkoopprijsPerBol > 100) return "Verkoopprijs per bol is ongeldig.";
   if (!Number.isInteger(config?.vasteHardlopers) || config.vasteHardlopers < 0 || config.vasteHardlopers > config.capaciteitBakken) return "Aantal vaste hardlopers past niet binnen de opslagcapaciteit.";
-  if (!Array.isArray(config?.seizoenen) || config.seizoenen.length !== 3) return "Er moeten drie seizoensprofielen zijn.";
-  for (const seizoen of config.seizoenen) {
-    if (!Number.isInteger(seizoen.startMaand) || !Number.isInteger(seizoen.eindMaand) || seizoen.startMaand < 1 || seizoen.startMaand > 12 || seizoen.eindMaand < 1 || seizoen.eindMaand > 12) return "Een seizoensperiode bevat een ongeldige maand.";
-    if (!Number.isFinite(seizoen.bufferPercentage) || seizoen.bufferPercentage < 0 || seizoen.bufferPercentage > 100) return "Veiligheidsbuffer moet tussen 0 en 100% liggen.";
-  }
   return null;
 }
 
@@ -35,7 +30,7 @@ export async function PUT(request: NextRequest) {
   const waarde = JSON.stringify(config);
   await prisma.instelling.upsert({
     where: { sleutel },
-    update: { waarde, omschrijving: "Vestigingsspecifieke instellingen voor voorraad, leverritme en ijsrendement.", categorie: "BESTELLINGEN" },
+    update: { waarde, omschrijving: "Vestigingsspecifieke instellingen voor opslag, leverritme en ijsrendement.", categorie: "BESTELLINGEN" },
     create: { sleutel, waarde, omschrijving: "Vestigingsspecifieke instellingen voor voorraad, leverritme en ijsrendement.", categorie: "BESTELLINGEN" },
   });
   await prisma.auditLog.create({

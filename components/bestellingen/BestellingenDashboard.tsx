@@ -11,7 +11,6 @@ type Config = {
   mlPerBol: number;
   verkoopprijsPerBol: number;
   vasteHardlopers: number;
-  seizoenen: { code: string; naam: string; startMaand: number; eindMaand: number; bufferPercentage: number }[];
 };
 type Overview = {
   vestiging: Vestiging;
@@ -29,11 +28,6 @@ const standaardConfig: Config = {
   mlPerBol: 90,
   verkoopprijsPerBol: 2.05,
   vasteHardlopers: 0,
-  seizoenen: [
-    { code: "VOOR", naam: "Voorseizoen", startMaand: 3, eindMaand: 5, bufferPercentage: 20 },
-    { code: "HOOG", naam: "Hoogseizoen", startMaand: 6, eindMaand: 8, bufferPercentage: 15 },
-    { code: "NA", naam: "Naseizoen", startMaand: 9, eindMaand: 11, bufferPercentage: 20 },
-  ],
 };
 
 const euro = (waarde: number) => new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR", maximumFractionDigits: 2 }).format(waarde);
@@ -52,6 +46,8 @@ export default function BestellingenDashboard({ vestigingen }: { vestigingen: Ve
   const [opslaan, setOpslaan] = useState(false);
   const [melding, setMelding] = useState("");
   const [fout, setFout] = useState("");
+  const [minimums, setMinimums] = useState<Record<string, string>>({});
+  const [minimumOpslaan, setMinimumOpslaan] = useState(false);
   const geselecteerdeVestiging = vestigingen.find((vestiging) => vestiging.id === vestigingId);
 
   const laadData = useCallback(async () => {
@@ -63,6 +59,7 @@ export default function BestellingenDashboard({ vestigingen }: { vestigingen: Ve
       if (!response.ok) throw new Error(json.error ?? "Gegevens konden niet worden geladen.");
       setData(json);
       setConfig(json.config ?? standaardConfig);
+      setMinimums(Object.fromEntries((json.producten ?? []).map((p: Overview["producten"][number]) => [p.id, p.minimumVoorraad === null ? "" : String(p.minimumVoorraad)])));
     } catch (error) {
       setFout(error instanceof Error ? error.message : "Er ging iets mis.");
     } finally { setLaden(false); }
@@ -84,6 +81,25 @@ export default function BestellingenDashboard({ vestigingen }: { vestigingen: Ve
     finally { setOpslaan(false); }
   }
 
+  async function bewaarMinimumvoorraden() {
+    if (!data) return;
+    setMinimumOpslaan(true); setMelding(""); setFout("");
+    try {
+      const regels = data.producten.map((product) => {
+        const raw = minimums[product.id] ?? "";
+        return { productId: product.id, minimumVoorraad: raw.trim() === "" ? null : Number(raw) };
+      });
+      const response = await fetch("/api/bestellingen/minimumvoorraad", {
+        method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ vestigingId, regels }),
+      });
+      const json = await response.json();
+      if (!response.ok) throw new Error(json.error ?? "Minimumvoorraden konden niet worden opgeslagen.");
+      setMelding("Minimumvoorraden opgeslagen voor " + data.vestiging.naam + ".");
+      await laadData();
+    } catch (error) { setFout(error instanceof Error ? error.message : "Opslaan mislukt."); }
+    finally { setMinimumOpslaan(false); }
+  }
   const weken = useMemo(() => {
     if (!data) return [];
     const map = new Map<string, { week: string; bestellingen: number; aantal: number }>();
@@ -135,13 +151,13 @@ export default function BestellingenDashboard({ vestigingen }: { vestigingen: Ve
 
       {tab === "bestellingen" && <div className="space-y-5"><section className="rounded-2xl border bg-white p-5"><div className="flex items-center gap-2"><CalendarDays size={18}/><h2 className="font-semibold">Bestelgeschiedenis per week</h2></div><p className="mt-1 text-sm text-slate-500">Historische bestellingen blijven per vestiging bewaard. De weektotalen worden hier gegroepeerd op besteldatum.</p><div className="mt-4 overflow-x-auto"><table className="w-full min-w-[500px] text-sm"><thead className="text-left text-xs uppercase text-slate-500"><tr><th className="pb-3">ISO-week</th><th className="pb-3 text-right">Bestellingen</th><th className="pb-3 text-right">Bestelde eenheden</th></tr></thead><tbody>{weken.map(w => <tr key={w.week} className="border-t"><td className="py-3 font-medium">{w.week}</td><td className="py-3 text-right">{w.bestellingen}</td><td className="py-3 text-right">{w.aantal.toLocaleString("nl-NL")}</td></tr>)}{!weken.length && <tr><td colSpan={3} className="py-6 text-center text-slate-400">Historische weektotalen verschijnen zodra bestellingen zijn ingevoerd of geïmporteerd.</td></tr>}</tbody></table></div></section><p className="text-xs text-slate-500">De import van de bestelhistorie 2026 en het detailniveau per smaak worden in een volgende stap toegevoegd; deze pagina overschrijft of wijzigt geen historische bestellingen.</p></div>}
 
-      {tab === "voorraad" && <section className="rounded-2xl border bg-white p-5"><h2 className="font-semibold">Producten en voorraadinstellingen</h2><p className="mt-1 text-sm text-slate-500">De actuele voorraad komt uit de laatste afgeronde telling. De bestaande koppeling met de Clevers tel-app blijft de telling per vestiging synchroniseren.</p><div className="mt-4 overflow-x-auto"><table className="w-full min-w-[650px] text-sm"><thead className="text-left text-xs uppercase text-slate-500"><tr><th className="pb-3">Product</th><th className="pb-3">Type</th><th className="pb-3">Eenheid</th><th className="pb-3 text-right">Actueel geteld</th><th className="pb-3 text-right">Minimum</th><th className="pb-3 text-right">Buffer</th></tr></thead><tbody>{data.producten.map(p => <tr key={p.id} className="border-t"><td className="py-3 font-medium">{p.naam}</td><td className="py-3">{p.type}</td><td className="py-3">{p.voorraadEenheid ?? p.bestelEenheid ?? "—"}</td><td className="py-3 text-right">{p.actueleVoorraad ?? "Nog niet geteld"}</td><td className="py-3 text-right">{p.minimumVoorraad ?? "—"}</td><td className="py-3 text-right">{p.bufferVoorraad ?? "—"}</td></tr>)}{!data.producten.length && <tr><td colSpan={6} className="py-6 text-center text-slate-400">Er zijn nog geen producten aan deze vestiging gekoppeld.</td></tr>}</tbody></table></div></section>}
+      {tab === "voorraad" && <section className="rounded-2xl border bg-white p-5"><h2 className="font-semibold">Producten en voorraadinstellingen</h2><p className="mt-1 text-sm text-slate-500">De actuele voorraad komt uit de laatste afgeronde telling. De bestaande koppeling met de Clevers tel-app blijft de telling per vestiging synchroniseren.</p><div className="mt-4 overflow-x-auto"><table className="w-full min-w-[650px] text-sm"><thead className="text-left text-xs uppercase text-slate-500"><tr><th className="pb-3">Product</th><th className="pb-3">Type</th><th className="pb-3">Eenheid</th><th className="pb-3 text-right">Actueel geteld</th><th className="pb-3 text-right">Minimumvoorraad (bakken)</th></tr></thead><tbody>{data.producten.map(p => <tr key={p.id} className="border-t"><td className="py-3 font-medium">{p.naam}</td><td className="py-3">{p.type}</td><td className="py-3">{p.voorraadEenheid ?? p.bestelEenheid ?? "—"}</td><td className="py-3 text-right">{p.actueleVoorraad ?? "Nog niet geteld"}</td><td className="py-2 text-right"><input aria-label={`Minimumvoorraad ${p.naam}`} type="number" min="0" max="500" step="1" value={minimums[p.id] ?? ""} onChange={(e) => setMinimums((current) => ({ ...current, [p.id]: e.target.value }))} placeholder="Niet ingesteld" className="w-28 rounded-lg border border-slate-300 px-2 py-2 text-right"/></td></tr>)}{!data.producten.length && <tr><td colSpan={6} className="py-6 text-center text-slate-400">Er zijn nog geen producten aan deze vestiging gekoppeld.</td></tr>}</tbody></table></div><div className="mt-4 flex justify-end"><button disabled={minimumOpslaan} onClick={() => void bewaarMinimumvoorraden()} className="rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{minimumOpslaan ? "Opslaan…" : "Minimumvoorraden opslaan"}</button></div><p className="mt-2 text-xs text-slate-500">Leeg laten betekent: geen minimum ingesteld. De minima gelden uitsluitend voor deze vestiging en worden ook door de telapp gebruikt.</p></section>}
 
       {tab === "rendement" && <div className="grid gap-5 xl:grid-cols-2"><section className="rounded-2xl border bg-white p-5"><h2 className="font-semibold">Inkoop versus verkoop</h2><p className="mt-2 text-sm text-slate-500">Deze analyse wordt actief zodra de kassaomzet of verkoopaantallen per vestiging worden gekoppeld. Bestellingen en voorraadtellingen zijn al per vestiging beschikbaar.</p><div className="mt-5 rounded-xl bg-slate-50 p-4 text-sm text-slate-600">Nog geen kassagegevens beschikbaar. Er worden daarom geen omzet- of verspillingcijfers geschat.</div></section><section className="rounded-2xl border bg-white p-5"><h2 className="font-semibold">Rekeninstellingen schepijs</h2><p className="mt-1 text-sm text-slate-500">Deze waarden worden gebruikt zodra verkoopgegevens zijn gekoppeld.</p><div className="mt-4 grid grid-cols-2 gap-3"><label className="text-sm text-slate-600">Ml per bol<input type="number" min="1" value={config.mlPerBol} onChange={e => setConfig({...config, mlPerBol: Number(e.target.value)})} className="mt-1 w-full rounded-lg border px-3 py-2"/></label><label className="text-sm text-slate-600">Prijs per bol (€)<input type="number" min="0" step="0.01" value={config.verkoopprijsPerBol} onChange={e => setConfig({...config, verkoopprijsPerBol: Number(e.target.value)})} className="mt-1 w-full rounded-lg border px-3 py-2"/></label></div><p className="mt-3 text-xs text-slate-500">Huidige uitgangspunten: 90 ml en € 2,05 per bol. Pas deze waarden per vestiging aan als dat nodig is.</p></section></div>}
 
       {tab === "instellingen" && <div className="grid gap-5 xl:grid-cols-2">
         <section className="rounded-2xl border bg-white p-5"><h2 className="font-semibold">Opslag en leveringen</h2><p className="mt-1 text-sm text-slate-500">Instellingen gelden uitsluitend voor {data.vestiging.naam}.</p><div className="mt-4 grid grid-cols-2 gap-3"><label className="text-sm text-slate-600">Maximale capaciteit (bakken)<input type="number" min="1" max="500" value={config.capaciteitBakken} onChange={e => setConfig({...config, capaciteitBakken: Number(e.target.value)})} className="mt-1 w-full rounded-lg border px-3 py-2"/></label><div className="text-sm text-slate-600">Leveringen per week<div className="mt-1 rounded-lg border bg-slate-50 px-3 py-2 font-semibold text-slate-800">{config.leveringenPerWeek || "Nog niet ingesteld"}</div></div></div><p className="mt-4 text-sm font-medium text-slate-700">Vaste leverdagen</p><div className="mt-2 flex flex-wrap gap-2">{dagen.map((dag,i) => <label key={dag} className={`cursor-pointer rounded-lg border px-3 py-2 text-sm ${config.leverDagen.includes(i+1) ? "border-slate-900 bg-slate-900 text-white" : "border-slate-200 text-slate-600"}`}><input type="checkbox" className="sr-only" checked={config.leverDagen.includes(i+1)} onChange={e => { const nieuweDagen = e.target.checked ? [...config.leverDagen,i+1].sort() : config.leverDagen.filter(d=>d!==i+1); setConfig({...config, leverDagen: nieuweDagen, leveringenPerWeek: nieuweDagen.length}); }}/>{dag}</label>)}</div></section>
-        <section className="rounded-2xl border bg-white p-5"><h2 className="font-semibold">Voorraadstrategie</h2><div className="mt-4 space-y-3"><label className="block text-sm text-slate-600">Vaste hardlopers (aantal smaken)<input type="number" min="0" max="70" value={config.vasteHardlopers} onChange={e => setConfig({...config, vasteHardlopers: Number(e.target.value)})} className="mt-1 w-full rounded-lg border px-3 py-2"/></label><p className="text-xs text-slate-500">De 24 hardlopers uit de Nijmegen-analyse worden later als vaste smaakselectie geïmporteerd. Het aantal is per vestiging instelbaar.</p>{config.seizoenen.map((s,i)=><div key={s.code} className="rounded-xl border border-slate-200 p-3"><div className="font-medium text-slate-800">{s.naam}</div><div className="mt-1 text-xs text-slate-500">Maand {s.startMaand} t/m {s.eindMaand}</div><label className="mt-2 block text-sm text-slate-600">Veiligheidsbuffer (%)<input type="number" min="0" max="100" value={s.bufferPercentage} onChange={e=>setConfig({...config,seizoenen:config.seizoenen.map((x,j)=>j===i?{...x,bufferPercentage:Number(e.target.value)}:x)})} className="mt-1 w-full rounded-lg border px-3 py-2"/></label></div>)}</div></section>
+        <section className="rounded-2xl border bg-white p-5"><h2 className="font-semibold">Voorraadstrategie</h2><div className="mt-4 space-y-3"><label className="block text-sm text-slate-600">Vaste hardlopers (aantal smaken)<input type="number" min="0" max="70" value={config.vasteHardlopers} onChange={e => setConfig({...config, vasteHardlopers: Number(e.target.value)})} className="mt-1 w-full rounded-lg border px-3 py-2"/></label><p className="text-xs text-slate-500">Minimumvoorraden worden afzonderlijk per smaak ingesteld op het tabblad Voorraad & tellen.</p></div></section>
         <div className="xl:col-span-2 flex justify-end"><button disabled={opslaan} onClick={() => void bewaarInstellingen()} className="rounded-xl bg-slate-900 px-5 py-3 text-sm font-semibold text-white hover:bg-slate-700 disabled:opacity-50">{opslaan ? "Opslaan…" : "Instellingen opslaan"}</button></div>
       </div>}
     </>}
