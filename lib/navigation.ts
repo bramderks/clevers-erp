@@ -100,6 +100,13 @@ export const navigation = [
         icon: WalletCards,
         ownerOnly: true,
       },
+
+      {
+        title: "Historische diensten",
+        href: "/historische-diensten",
+        icon: ScrollText,
+        ownerOnly: true,
+      },
     ],
   },
 
