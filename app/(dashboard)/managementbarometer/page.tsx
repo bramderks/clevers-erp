@@ -40,8 +40,9 @@ export default async function ManagementbarometerPage({
   const params = await searchParams;
   const huidigJaar = new Date().getFullYear();
   const gevraagdJaar = Number(params.jaar);
-  const jaar = Number.isInteger(gevraagdJaar) && gevraagdJaar >= 2027 && gevraagdJaar <= huidigJaar + 5
-    ? gevraagdJaar : Math.max(2027, huidigJaar);
+  const eersteBeschikbareJaar = 2026;
+  const jaar = Number.isInteger(gevraagdJaar) && gevraagdJaar >= eersteBeschikbareJaar && gevraagdJaar <= huidigJaar + 5
+    ? gevraagdJaar : huidigJaar;
 
   const alleVestigingen = await prisma.vestiging.findMany({
     where: { actief: true, organisatie: { actief: true } },
@@ -122,7 +123,10 @@ export default async function ManagementbarometerPage({
     if (week.status === "AFGESLOTEN") {
       if (!loonkosten?.afgeslotenOp || !loonkosten.snapshot || typeof loonkosten.snapshot !== "object") continue;
       snapshot = loonkosten.snapshot as unknown as WeekSnapshot;
-      if ((snapshot.versie ?? 0) < 6 || !Array.isArray(snapshot.medewerkers)) continue;
+      // Versie 5 bevat al de historische medewerker- en dienstgegevens die
+      // ook de reguliere loonkostenrapportage als betrouwbare bron accepteert.
+      // Alleen oudere/incomplete snapshots overslaan; de weektotalen zelf
+      // blijven uit de opgeslagen LoonkostenWeek komen.
       totaalUren = Number(loonkosten.totaalUren) || 0;
       kosten = Number(loonkosten.totaalKosten) || 0;
       gemiddeldUurloon = Number(loonkosten.gemiddeldUurloon) || (totaalUren > 0 ? kosten / totaalUren : 0);
@@ -258,7 +262,7 @@ export default async function ManagementbarometerPage({
       <form method="GET" className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row">
         <label className="flex-1 text-xs font-semibold text-slate-500">Jaar
           <select name="jaar" defaultValue={jaar} className="mt-1 block w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-900">
-            {Array.from({ length: Math.max(1, huidigJaar + 4 - 2027 + 1) }, (_, index) => 2027 + index).map((item) => <option key={item} value={item}>{item}</option>)}
+            {Array.from({ length: Math.max(1, huidigJaar + 4 - eersteBeschikbareJaar + 1) }, (_, index) => eersteBeschikbareJaar + index).map((item) => <option key={item} value={item}>{item}</option>)}
           </select>
         </label>
         <label className="flex-1 text-xs font-semibold text-slate-500">Vestiging
