@@ -1,0 +1,2 @@
+ALTER TABLE "Medewerker"
+ADD COLUMN "magBestellen" BOOLEAN NOT NULL DEFAULT false;
