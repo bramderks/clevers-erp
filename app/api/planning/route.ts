@@ -442,6 +442,49 @@ async function haalPlanningOp(
     ? await isEigenaar(vestigingVoorRechten.organisatieId)
     : false;
 
+  // Zorg dat ook weken met uitsluitend geïmporteerde historische diensten
+  // als afgesloten week in het gewone planbord bestaan.
+  const historischeDatums = await prisma.historischeDienst.findMany({
+    where: { vestigingId, status: "GEWERKT" },
+    select: { datum: true },
+  });
+  const historischeWeekMap = new Map<string, { jaar: number; weeknummer: number }>();
+  for (const item of historischeDatums) {
+    const iso = isoWeekVanDatum(item.datum);
+    historischeWeekMap.set(`${iso.jaar}-${iso.weeknummer}`, iso);
+  }
+  const historischeWeekSleutels = Array.from(historischeWeekMap.values());
+  if (historischeWeekSleutels.length > 0) {
+    const bestaandeHistorischeWeken = await prisma.week.findMany({
+      where: {
+        vestigingId,
+        OR: historischeWeekSleutels.map((item) => ({
+          jaar: item.jaar,
+          weeknummer: item.weeknummer,
+        })),
+      },
+      select: { jaar: true, weeknummer: true },
+    });
+    const bestaandeSleutels = new Set(
+      bestaandeHistorischeWeken.map((item) => `${item.jaar}-${item.weeknummer}`),
+    );
+    const ontbrekendeWeken = historischeWeekSleutels.filter(
+      (item) => !bestaandeSleutels.has(`${item.jaar}-${item.weeknummer}`),
+    );
+    if (ontbrekendeWeken.length > 0) {
+      await prisma.week.createMany({
+        data: ontbrekendeWeken.map((item) => ({
+          vestigingId,
+          jaar: item.jaar,
+          weeknummer: item.weeknummer,
+          status: "AFGESLOTEN",
+          beschikbaarheidDeadline: berekenBeschikbaarheidDeadline(item.jaar, item.weeknummer),
+        })),
+        skipDuplicates: true,
+      });
+    }
+  }
+
   const weken = await prisma.week.findMany({
     where: {
       vestigingId,
@@ -532,8 +575,58 @@ async function haalPlanningOp(
     }
   }
 
+  const jaren = weken.map((week) => week.jaar);
+  const historischeDiensten = jaren.length > 0
+    ? await prisma.historischeDienst.findMany({
+        where: {
+          vestigingId,
+          status: "GEWERKT",
+          datum: {
+            gte: new Date(Date.UTC(Math.min(...jaren), 0, 1)),
+            lt: new Date(Date.UTC(Math.max(...jaren) + 1, 0, 1)),
+          },
+        },
+        orderBy: [{ datum: "asc" }, { begintijd: "asc" }],
+        select: {
+          id: true, medewerkerId: true, medewerkerNaam: true, datum: true, begintijd: true, eindtijd: true,
+          pauzeMinuten: true, gewerkteUren: true, uurloon: true, loonkosten: true,
+          isEigenaar: true,
+        },
+      })
+    : [];
+
   return weken.map((week) => ({
     ...week,
+    historischeDiensten: historischeDiensten
+      .filter((dienst) => {
+        const iso = isoWeekVanDatum(dienst.datum);
+        if (iso.jaar !== week.jaar || iso.weeknummer !== week.weeknummer) return false;
+        const naam = dienst.medewerkerNaam.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase().replace(/\s+/g, " ");
+        return !week.diensten.some((regulier) =>
+          regulier.begintijd.getTime() === dienst.begintijd.getTime() &&
+          regulier.eindtijd.getTime() === dienst.eindtijd.getTime() &&
+          regulier.bezetting.some((bezetting) => {
+            if (!bezetting.medewerker || bezetting.status === "AFGEZEGD") return false;
+            const reguliereNaam = [bezetting.medewerker.voornaam, bezetting.medewerker.tussenvoegsel, bezetting.medewerker.achternaam]
+              .filter(Boolean).join(" ").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase().replace(/\s+/g, " ");
+            return (dienst.medewerkerId != null && bezetting.medewerkerId === dienst.medewerkerId) || reguliereNaam === naam;
+          })
+        );
+      })
+      .map((dienst) => ({
+        id: dienst.id,
+        medewerkerNaam: dienst.medewerkerNaam,
+        datum: dienst.datum.toISOString(),
+        begintijd: dienst.begintijd.toISOString(),
+        eindtijd: dienst.eindtijd.toISOString(),
+        pauzeMinuten: dienst.pauzeMinuten,
+        gewerkteUren: Number(dienst.gewerkteUren),
+        ...(magFinancieel ? {
+          uurloon: dienst.uurloon == null ? null : Number(dienst.uurloon),
+          loonkosten: dienst.loonkosten == null ? null : Number(dienst.loonkosten),
+          isEigenaar: dienst.isEigenaar,
+        } : {}),
+      })),
     loonkostenWeek: magFinancieel && week.loonkostenWeek
       ? {
           omzet: Number(week.loonkostenWeek.omzet),

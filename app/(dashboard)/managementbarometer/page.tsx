@@ -39,6 +39,30 @@ function dienstValtInWeek(dienst: { begintijd: Date }, jaar: number, weeknummer:
   return iso.jaar === jaar && iso.weeknummer === weeknummer;
 }
 
+function normaliseerHistorischeNaam(naam: string) {
+  return naam.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+function historischeDienstIsDubbel(
+  historisch: { begintijd: Date; eindtijd: Date; medewerkerId: string | null; medewerkerNaam: string },
+  reguliereDiensten: Array<{
+    begintijd: Date | string;
+    eindtijd: Date | string;
+    medewerkers: Array<{ medewerkerId?: string | null; naam?: string | null }>;
+  }>,
+) {
+  const start = historisch.begintijd.getTime();
+  const einde = historisch.eindtijd.getTime();
+  const naam = normaliseerHistorischeNaam(historisch.medewerkerNaam);
+  return reguliereDiensten.some((dienst) => {
+    if (new Date(dienst.begintijd).getTime() !== start || new Date(dienst.eindtijd).getTime() !== einde) return false;
+    return dienst.medewerkers.some((medewerker) =>
+      (historisch.medewerkerId != null && medewerker.medewerkerId === historisch.medewerkerId) ||
+      (typeof medewerker.naam === "string" && normaliseerHistorischeNaam(medewerker.naam) === naam)
+    );
+  });
+}
+
 function Kpi({ label, value, detail, icon: Icon, positive }: {
   label: string; value: string; detail: string; icon: React.ComponentType<{ size?: number }>; positive?: boolean;
 }) {
@@ -290,7 +314,7 @@ export default async function ManagementbarometerPage({
     },
     select: {
       vestigingId: true, medewerkerId: true, medewerkerNaam: true, datum: true,
-      gewerkteUren: true, uurloon: true, loonkosten: true,
+      begintijd: true, eindtijd: true, gewerkteUren: true, uurloon: true, loonkosten: true,
     },
   });
   const historischeWeekMap = new Map<string, {
@@ -300,6 +324,24 @@ export default async function ManagementbarometerPage({
   const naamPerVestiging = new Map(toegankelijkeVestigingen.map((vestiging) => [vestiging.id, vestiging.naam]));
   for (const dienst of historischeDiensten) {
     const { weeknummer } = getISOWeek(dienst.datum);
+    const reguliereWeek = weken.find((week) => week.vestigingId === dienst.vestigingId && week.weeknummer === weeknummer);
+    const snapshotDiensten = (reguliereWeek?.loonkostenWeek?.snapshot as unknown as { diensten?: Array<{ begintijd?: string; eindtijd?: string; medewerkers?: Array<{ medewerkerId?: string | null; naam?: string | null }> }> } | null)?.diensten ?? [];
+    const reguliereDiensten = [
+      ...(reguliereWeek?.diensten ?? []).map((regulier) => ({
+        begintijd: regulier.begintijd,
+        eindtijd: regulier.eindtijd,
+        medewerkers: regulier.bezetting.filter((b) => b.medewerker).map((b) => ({
+          medewerkerId: b.medewerkerId,
+          naam: [b.medewerker!.voornaam, b.medewerker!.achternaam].filter(Boolean).join(" "),
+        })),
+      })),
+      ...snapshotDiensten.filter((item) => item.begintijd && item.eindtijd).map((item) => ({
+        begintijd: item.begintijd!,
+        eindtijd: item.eindtijd!,
+        medewerkers: item.medewerkers ?? [],
+      })),
+    ];
+    if (historischeDienstIsDubbel(dienst, reguliereDiensten)) continue;
     const sleutel = dienst.vestigingId + "-" + weeknummer;
     const week = historischeWeekMap.get(sleutel) ?? {
       vestigingId: dienst.vestigingId,
