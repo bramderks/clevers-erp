@@ -50,6 +50,9 @@ model Medewerker {
 
   actief Boolean @default(false)
 
+  /// Toegang tot de centrale Clevers bestelapp.
+  magBestellen Boolean @default(false)
+
   contractType ContractType?
 
   contractUren Decimal? @db.Decimal(5, 2)
