@@ -423,6 +423,9 @@ export default async function RapportagesPage({
       else bron.totaalKosten += dienstKosten;
     }
     bron.dagen.sort((a, b) => a.datum.localeCompare(b.datum));
+    for (const dag of bron.dagen) {
+      dag.gemiddeldUurloon = dag.uren - dag.ontbrekendUurloon > 0 ? dag.kosten / (dag.uren - dag.ontbrekendUurloon) : 0;
+    }
     bron.medewerkers.sort((a, b) => b.kosten - a.kosten);
     bron.diensten.sort((a, b) => a.begintijd.localeCompare(b.begintijd));
     bron.gemiddeldUurloon = bron.totaalUren > 0 ? bron.totaalKosten / bron.totaalUren : 0;
