@@ -125,5 +125,17 @@ export type PlanningWeek = {
   } | null;
 
   diensten: Dienst[];
+  historischeDiensten?: {
+    id: string;
+    medewerkerNaam: string;
+    datum: string;
+    begintijd: string;
+    eindtijd: string;
+    pauzeMinuten: number;
+    gewerkteUren: number;
+    uurloon?: number | null;
+    loonkosten?: number | null;
+    isEigenaar?: boolean;
+  }[];
   beschikbaarheden: Beschikbaarheid[];
 };
