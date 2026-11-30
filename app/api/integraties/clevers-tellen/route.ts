@@ -86,7 +86,7 @@ function valideer(body: ExterneTellingRequest): string | null {
 export async function GET(request: Request) {
   const geheim = process.env.CLEVERS_TELLING_SYNC_SECRET;
   if (!geheim) return NextResponse.json({ fout: "Externe tellingkoppeling is niet geconfigureerd." }, { status: 503 });
-  const ontvangenToken = request.headers.get("authorization")?.replace(/^Bearer\\s+/i, "") ?? null;
+  const ontvangenToken = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? null;
   if (!veiligeVergelijking(ontvangenToken, geheim)) return NextResponse.json({ fout: "Niet geautoriseerd." }, { status: 401 });
   const vestigingCode = new URL(request.url).searchParams.get("vestigingCode")?.trim();
   if (!vestigingCode) return NextResponse.json({ fout: "Vestiging ontbreekt." }, { status: 400 });

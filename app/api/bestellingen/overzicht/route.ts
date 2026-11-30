@@ -47,7 +47,7 @@ export async function GET(request: NextRequest) {
     : {};
   let config = { ...DEFAULT_CONFIG, ...branchDefaults };
   if (instelling?.waarde) {
-    try { const opgeslagen = JSON.parse(instelling.waarde); const { seizoenen: _oudeBuffers, ...zonderOudeBuffers } = opgeslagen; config = { ...config, ...zonderOudeBuffers }; } catch { /* use safe defaults */ }
+    try { const opgeslagen = JSON.parse(instelling.waarde); delete opgeslagen.seizoenen; config = { ...config, ...opgeslagen }; } catch { /* use safe defaults */ }
   }
 
   const totaalGeteld = laatsteTelling?.regels.reduce((som, regel) => som + Number(regel.geteld), 0) ?? 0;
