@@ -82,11 +82,23 @@ export async function GET(request: Request) {
     include: {
       organisaties: { include: { organisatie: true, rol: true } },
       vestigingToegang: { include: { vestiging: true } },
-      medewerker: { select: { magBestellen: true } },
+      medewerker: {
+        select: {
+          magBestellen: true,
+          actief: true,
+          status: { select: { module: true, code: true } },
+          rollen: { select: { id: true } },
+        },
+      },
     },
   });
   if (!gebruiker || !gebruiker.actief) return NextResponse.json({ message: "Account niet actief." }, { status: 401 });
-  if (!gebruiker.medewerker || gebruiker.medewerker.magBestellen !== true) {
+  const medewerker = gebruiker.medewerker;
+  const wachtOpEigenaar = medewerker?.status?.module === "MEDEWERKER" && medewerker.status.code === "AANGEMELD";
+  if (!medewerker || !medewerker.actief || wachtOpEigenaar || medewerker.rollen.length === 0) {
+    return NextResponse.json({ message: "Het ERP-medewerkersaccount is niet actief of nog niet door de eigenaar geactiveerd." }, { status: 403 });
+  }
+  if (medewerker.magBestellen !== true) {
     return NextResponse.json({ message: "Toegang tot de bestelapp is ingetrokken." }, { status: 403 });
   }
   return NextResponse.json({ gebruiker: publiek(gebruiker) }, { headers: { "Cache-Control": "no-store" } });
