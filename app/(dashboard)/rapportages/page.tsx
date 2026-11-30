@@ -46,8 +46,8 @@ function historischeDienstIsDubbel(
     medewerkers: Array<{ medewerkerId?: string | null; naam?: string | null }>;
   }>,
 ) {
-  const start = new Date(historisch.begintijd).getTime();
-  const einde = new Date(historisch.eindtijd).getTime();
+  const start = historisch.begintijd.getTime();
+  const einde = historisch.eindtijd.getTime();
   const naam = normaliseerHistorischeNaam(historisch.medewerkerNaam);
   return reguliereDiensten.some((dienst) => {
     if (new Date(dienst.begintijd).getTime() !== start || new Date(dienst.eindtijd).getTime() !== einde) return false;
