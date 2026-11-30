@@ -812,8 +812,13 @@ export default function PlanningWeekOverzicht({
         duurInUren(dienst),
     0,
   );
+  const historischeDiensten = week.historischeDiensten ?? [];
+  const historischeUren = historischeDiensten.reduce((sum, dienst) => sum + Number(dienst.gewerkteUren || 0), 0);
+  const historischeLoonkosten = historischeDiensten.reduce((sum, dienst) => sum + Number(dienst.loonkosten || 0), 0);
+  const totaalWeekUren = weekUren + historischeUren;
+  const totaalWeekLoonkosten = weekLoonkosten + historischeLoonkosten;
   const weekOmzet = week.loonkostenWeek?.omzet ?? 0;
-  const weekPercentage = weekOmzet > 0 ? (weekLoonkosten / weekOmzet) * 100 : null;
+  const weekPercentage = weekOmzet > 0 ? (totaalWeekLoonkosten / weekOmzet) * 100 : null;
 
   function openDienst(
     dienstId: string,
@@ -848,10 +853,10 @@ export default function PlanningWeekOverzicht({
           <div className="border-b border-slate-200 px-4 py-3 sm:px-6">
             <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs">
               <span className="font-semibold text-slate-700">
-                Geplande uren: {weekUren.toFixed(2).replace(".", ",")}
+                Geplande uren: {totaalWeekUren.toFixed(2).replace(".", ",")}
               </span>
               <span className="font-semibold text-slate-700">
-                Loonkosten: € {weekLoonkosten.toFixed(2).replace(".", ",")}
+                Loonkosten: € {totaalWeekLoonkosten.toFixed(2).replace(".", ",")}
               </span>
               {weekOmzet > 0 && (
                 <span className={`font-semibold ${weekPercentage !== null && weekPercentage > (week.loonkostenWeek?.doelPercentage ?? 20) ? "text-red-600" : "text-emerald-700"}`}>
@@ -882,6 +887,10 @@ export default function PlanningWeekOverzicht({
                     ),
                   );
 
+                const historischeDienstenVanDag = historischeDiensten.filter(
+                  (dienst) => dienstDatum(dienst.datum) === dag.datum,
+                );
+                const historischeKostenVanDag = historischeDienstenVanDag.reduce((sum, dienst) => sum + Number(dienst.loonkosten || 0), 0);
                 const groepen =
                   maakGroepen(
                     dienstenVanDag,
@@ -913,14 +922,14 @@ export default function PlanningWeekOverzicht({
                           </p>
                           {isEigenaar && (
                             <p className="mt-1 text-xs font-semibold text-slate-600">
-                              Loonkosten: € {dienstenVanDag.reduce((totaal, dienst) => totaal + berekenLoonkosten(dienst), 0).toFixed(2).replace(".", ",")}
+                              Loonkosten: € {(dienstenVanDag.reduce((totaal, dienst) => totaal + berekenLoonkosten(dienst), 0) + historischeKostenVanDag).toFixed(2).replace(".", ",")}
                             </p>
                           )}
                         </div>
 
                         <span className="flex h-8 min-w-8 items-center justify-center rounded-full bg-slate-100 px-2 text-xs font-bold text-slate-600">
                           {
-                            dienstenVanDag.length
+                            dienstenVanDag.length + historischeDienstenVanDag.length
                           }
                         </span>
                       </div>
@@ -1258,6 +1267,33 @@ export default function PlanningWeekOverzicht({
                             )}
                           </div>
                         ),
+                      )}
+                      {historischeDienstenVanDag.length > 0 && (
+                        <section className="space-y-2 rounded-xl border border-sky-200 bg-sky-50/70 p-3">
+                          <div className="flex items-center justify-between border-b border-sky-200 pb-2">
+                            <h3 className="text-xs font-extrabold uppercase tracking-wider text-sky-900">Historische diensten</h3>
+                            <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-bold text-sky-800">{historischeDienstenVanDag.length}</span>
+                          </div>
+                          {historischeDienstenVanDag.map((dienst) => (
+                            <div key={dienst.id} className="rounded-lg border border-sky-200 bg-white p-3">
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <p className="truncate text-xs font-bold text-slate-800">{dienst.medewerkerNaam}</p>
+                                  <p className="mt-1 text-sm font-semibold text-slate-700">
+                                    {formatteerTijd(dienst.begintijd)} – {formatteerTijd(dienst.eindtijd)}
+                                  </p>
+                                </div>
+                                <span className="shrink-0 rounded-full bg-sky-100 px-2 py-1 text-[9px] font-bold uppercase text-sky-800">Afgerond</span>
+                              </div>
+                              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2">
+                                <span className="text-[11px] font-medium text-slate-600">{formatteerUren(Number(dienst.gewerkteUren))}</span>
+                                {isEigenaar && dienst.loonkosten != null && (
+                                  <span className="text-[11px] font-semibold text-slate-700">€ {Number(dienst.loonkosten).toFixed(2).replace(".", ",")}</span>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </section>
                       )}
                     </div>
                   </div>
