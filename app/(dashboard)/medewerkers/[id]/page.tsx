@@ -396,6 +396,7 @@ export default async function MedewerkerPage({ params, searchParams }: PageProps
     geboortedatum: medewerker.geboortedatum,
     email: medewerker.email,
     telefoon: medewerker.telefoon,
+    magBestellen: medewerker.magBestellen,
     contractType: medewerker.contractType ?? null,
     contractUren:
       medewerker.contractUren != null
@@ -721,6 +722,7 @@ export default async function MedewerkerPage({ params, searchParams }: PageProps
                     beschikbareRollen={beschikbareRollen}
                     beschikbareTags={beschikbareTags}
                     beschikbareVestigingen={beschikbareVestigingen}
+                    magBestellenBeheer={isEigenaar}
                   />
                 </Card>
               ) : (
