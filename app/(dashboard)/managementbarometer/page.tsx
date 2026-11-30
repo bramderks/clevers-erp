@@ -314,7 +314,7 @@ export default async function ManagementbarometerPage({
     },
     select: {
       vestigingId: true, medewerkerId: true, medewerkerNaam: true, datum: true,
-      gewerkteUren: true, uurloon: true, loonkosten: true,
+      begintijd: true, eindtijd: true, gewerkteUren: true, uurloon: true, loonkosten: true,
     },
   });
   const historischeWeekMap = new Map<string, {
