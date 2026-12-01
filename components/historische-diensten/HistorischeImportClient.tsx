@@ -40,10 +40,7 @@ export default function HistorischeImportClient({ vestigingen }: { vestigingen: 
       const data = await response.json();
       if (!response.ok) throw new Error(getError(data));
       if (mode === "preview") setPreview(data as Preview);
-      else {
-        setResultaat(data);
-        setPreview(null);
-      }
+      else { setResultaat(data); setPreview(null); }
     } catch (error) {
       setFout(error instanceof Error ? error.message : "Import mislukt.");
     } finally { setLaden(false); }
@@ -52,7 +49,8 @@ export default function HistorischeImportClient({ vestigingen }: { vestigingen: 
   return (
     <div className="space-y-6">
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <h2 className="text-lg font-semibold text-slate-900">1. Bestand en vestiging</h2>
+        <h2 className="text-lg font-semibold text-slate-900">1. CSV-bestand en vestiging</h2>
+        <p className="mt-2 text-sm text-slate-600">Importeert uitsluitend week 9 t/m 34 van 2026. De eerdere testimport (week 35 en 31 augustus) en alle diensten vanaf 1 september blijven buiten deze import.</p>
         <div className="mt-4 grid gap-4 md:grid-cols-2">
           <label className="block text-sm font-medium text-slate-700">
             Vestiging
@@ -61,22 +59,22 @@ export default function HistorischeImportClient({ vestigingen }: { vestigingen: 
             </select>
           </label>
           <label className="block text-sm font-medium text-slate-700">
-            Excel-rooster (.xlsx)
-            <input type="file" accept=".xlsx" onChange={(event) => { setBestand(event.target.files?.[0] ?? null); setPreview(null); }} className="mt-1 block w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            Nijmegen-rooster (.csv)
+            <input type="file" accept=".csv,text/csv" onChange={(event) => { setBestand(event.target.files?.[0] ?? null); setPreview(null); setBevestigVerschillen(false); }} className="mt-1 block w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
           </label>
         </div>
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <button type="button" disabled={!bestand || !vestigingId || laden} onClick={() => void verzend("preview")} className="rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40">
-            {laden ? "Bezig…" : "Controleer import"}
+            {laden ? "Bezig…" : "Controleer CSV-import"}
           </button>
-          <span className="text-xs text-slate-500">Testimport: uitsluitend week 35 en maandag 31 augustus 2026. Omzet wordt niet gelezen of gewijzigd.</span>
+          <span className="text-xs text-slate-500">Eerst controleren; er worden nog geen gegevens opgeslagen.</span>
         </div>
       </section>
 
       {fout && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{fout}</div>}
       {resultaat && <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-5 text-sm text-emerald-900">
-        <strong>Historische testimport opgeslagen.</strong>
-        <p className="mt-1">{resultaat.nieuw} nieuwe diensten toegevoegd; {resultaat.totaal} diensten in de importbatch.</p>
+        <strong>Historische CSV-import opgeslagen.</strong>
+        <p className="mt-1">{resultaat.nieuw} nieuwe diensten toegevoegd; {resultaat.totaal} diensten in deze importbatch.</p>
         <p>{resultaat.uren.toLocaleString("nl-NL")} uur · {euro(resultaat.loonkosten)} loonkosten.</p>
       </div>}
 
@@ -91,14 +89,14 @@ export default function HistorischeImportClient({ vestigingen }: { vestigingen: 
           <div className="rounded-xl bg-slate-50 p-4"><p className="text-xs text-slate-500">Gewerkte uren volgens ERP</p><p className="mt-1 text-xl font-bold">{preview.totaalUren.toLocaleString("nl-NL")}</p></div>
           <div className="rounded-xl bg-slate-50 p-4"><p className="text-xs text-slate-500">Historische loonkosten</p><p className="mt-1 text-xl font-bold">{euro(preview.totaalLoonkosten)}</p></div>
         </div>
-        <div className={preview.aantalUrenVerschillen > 0 || preview.aantalKostenVerschillen > 0 ? "rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900" : "rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900"}>
-          {preview.aantalUrenVerschillen} verschil(len) tussen Excel-uren en de ERP-pauzeberekening; {preview.aantalKostenVerschillen} afwijking(en) tussen de bronloonkosten en uurloon × Excel-uren. {preview.aantalDubbel} dienst(en) bestaan al en worden niet opnieuw toegevoegd.
+        <div className={preview.aantalUrenVerschillen > 0 ? "rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900" : "rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900"}>
+          {preview.aantalUrenVerschillen} verschil(len) tussen CSV-uren en de ERP-pauzeberekening. {preview.aantalDubbel} dienst(en) bestaan al en worden niet opnieuw toegevoegd. Loonkosten worden berekend met het uurloon uit het ERP; eigenaar-uren blijven € 0.
         </div>
         <div className="overflow-x-auto">
           <table className="min-w-full text-left text-sm">
-            <thead><tr className="border-b text-xs uppercase text-slate-500"><th className="px-3 py-2">Medewerker</th><th className="px-3 py-2">Datum</th><th className="px-3 py-2">Tijd</th><th className="px-3 py-2">Pauze</th><th className="px-3 py-2">ERP-uren</th><th className="px-3 py-2">Excel-uren</th><th className="px-3 py-2">Uurloon</th><th className="px-3 py-2">Kosten</th><th className="px-3 py-2">Kostencontrole</th></tr></thead>
+            <thead><tr className="border-b text-xs uppercase text-slate-500"><th className="px-3 py-2">Medewerker</th><th className="px-3 py-2">Datum</th><th className="px-3 py-2">Tijd</th><th className="px-3 py-2">Pauze</th><th className="px-3 py-2">ERP-uren</th><th className="px-3 py-2">CSV-uren</th><th className="px-3 py-2">Uurloon</th><th className="px-3 py-2">Kosten</th></tr></thead>
             <tbody>{preview.regels.map((regel, index) => <tr key={regel.bronTab + regel.medewerkerNaam + regel.datum + regel.begintijd + index} className="border-b last:border-0">
-              <td className="whitespace-nowrap px-3 py-2 font-medium">{regel.medewerkerNaam}{regel.isEigenaar ? " (eigenaar)" : ""}{!regel.medewerkerId && !regel.isEigenaar ? <span className="ml-1 text-xs text-slate-400">historische naam</span> : null}</td>
+              <td className="whitespace-nowrap px-3 py-2 font-medium">{regel.medewerkerNaam}{regel.isEigenaar ? " (eigenaar)" : ""}{!regel.medewerkerId && !regel.isEigenaar ? <span className="ml-1 text-xs text-slate-400">historische naam / geen match</span> : null}</td>
               <td className="whitespace-nowrap px-3 py-2">{new Intl.DateTimeFormat("nl-NL").format(new Date(regel.datum + "T12:00:00Z"))}</td>
               <td className="whitespace-nowrap px-3 py-2">{regel.begintijd}–{regel.eindtijd}</td>
               <td className="px-3 py-2">{regel.pauzeMinuten} min</td>
@@ -106,16 +104,15 @@ export default function HistorischeImportClient({ vestigingen }: { vestigingen: 
               <td className={"px-3 py-2 " + (regel.verschilUren && Math.abs(regel.verschilUren) > 0.001 ? "font-semibold text-amber-700" : "")}>{regel.bronUren?.toLocaleString("nl-NL") ?? "—"}</td>
               <td className="whitespace-nowrap px-3 py-2">{euro(regel.uurloon)}</td>
               <td className="whitespace-nowrap px-3 py-2">{euro(regel.loonkosten)}</td>
-              <td className="whitespace-nowrap px-3 py-2 text-xs">{regel.kostenBronAfwijking != null && Math.abs(regel.kostenBronAfwijking) > 0.01 ? <span className="font-semibold text-amber-700">Bronverschil {euro(regel.kostenBronAfwijking)}</span> : "—"}</td>
             </tr>)}</tbody>
           </table>
         </div>
-        {(preview.aantalUrenVerschillen > 0 || preview.aantalKostenVerschillen > 0) && <label className="flex items-start gap-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-950">
+        {preview.aantalUrenVerschillen > 0 && <label className="flex items-start gap-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-950">
           <input type="checkbox" checked={bevestigVerschillen} onChange={(event) => setBevestigVerschillen(event.target.checked)} className="mt-0.5 h-4 w-4" />
-          Ik heb de verschillen in uren en kosten gecontroleerd. De ERP-pauzeregels zijn leidend; de opgegeven historische loonkosten blijven behouden en worden verdeeld over de diensten.
+          Ik heb de verschillen tussen CSV-uren en de ERP-pauzeberekening gecontroleerd. De ERP-pauzeregels zijn leidend.
         </label>}
-        <button type="button" disabled={laden || preview.aantalNieuw === 0 || ((preview.aantalUrenVerschillen > 0 || preview.aantalKostenVerschillen > 0) && !bevestigVerschillen)} onClick={() => void verzend("import")} className="rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40">
-          {laden ? "Importeren…" : "Bevestig en importeer test"}
+        <button type="button" disabled={laden || preview.aantalNieuw === 0 || (preview.aantalUrenVerschillen > 0 && !bevestigVerschillen)} onClick={() => void verzend("import")} className="rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40">
+          {laden ? "Importeren…" : "Bevestig en importeer week 9 t/m 34"}
         </button>
       </section>}
     </div>
