@@ -12,15 +12,23 @@ type ImportRegel = {
 type Preview = {
   vestiging: string; periode: string; aantalDiensten: number; aantalNieuw: number;
   aantalDubbel: number; totaalUren: number; totaalLoonkosten: number;
-  aantalUrenVerschillen: number; aantalKostenVerschillen: number; regels: ImportRegel[];
+  aantalUrenVerschillen: number; aantalKostenVerschillen: number; regels: ImportRegel[]; ontbrekendeUurlonen: string[];
 };
 
+const standaardHistorischeUurlonen: Record<string, string> = {
+  "Amy Hijdra": "18.63", "Bente Evers": "7.51", "Joris Lammerinks": "11.80",
+  "Lana Mallo": "22.01", "Lisa Bergs": "22.01", "Lisa Joosten": "22.01",
+  "Maud Disveld": "14.12", "Mauro Markovic": "7.51", "Moira Rodriquez": "14.40",
+  "Roeland Romijn": "9.65", "Rosa Kregting": "7.51", "Stijn van Dahm": "22.44",
+  "Taylor Weijers": "9.65",
+};
 const euro = (waarde: number | null) => waarde == null ? "—" : new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR" }).format(waarde);
 const getError = (waarde: unknown) => waarde && typeof waarde === "object" && "error" in waarde ? String(waarde.error) : "Er is iets misgegaan.";
 
 export default function HistorischeImportClient({ vestigingen }: { vestigingen: Vestiging[] }) {
   const [vestigingId, setVestigingId] = useState(vestigingen[0]?.id ?? "");
   const [bestand, setBestand] = useState<File | null>(null);
+  const [historischeUurlonen, setHistorischeUurlonen] = useState<Record<string, string>>(standaardHistorischeUurlonen);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [fout, setFout] = useState("");
   const [laden, setLaden] = useState(false);
@@ -36,6 +44,7 @@ export default function HistorischeImportClient({ vestigingen }: { vestigingen: 
       form.set("vestigingId", vestigingId);
       form.set("mode", mode);
       form.set("bevestigVerschillen", String(bevestigVerschillen));
+      form.set("historischeUurlonen", JSON.stringify(historischeUurlonen));
       const response = await fetch("/api/historische-diensten/import", { method: "POST", body: form });
       const data = await response.json();
       if (!response.ok) throw new Error(getError(data));
@@ -45,6 +54,9 @@ export default function HistorischeImportClient({ vestigingen }: { vestigingen: 
       setFout(error instanceof Error ? error.message : "Import mislukt.");
     } finally { setLaden(false); }
   }
+
+  const ontbrekendeMedewerkers = Array.from(new Map((preview?.regels ?? []).filter((regel) => !regel.medewerkerId && !regel.isEigenaar).map((regel) => [regel.medewerkerNaam, regel.medewerkerNaam])).values());
+  const alleHistorischeUurlonenIngevuld = ontbrekendeMedewerkers.every((naam) => historischeUurlonen[naam]?.trim() !== "" && Number.isFinite(Number(historischeUurlonen[naam])) && Number(historischeUurlonen[naam]) >= 0);
 
   return (
     <div className="space-y-6">
@@ -89,8 +101,25 @@ export default function HistorischeImportClient({ vestigingen }: { vestigingen: 
           <div className="rounded-xl bg-slate-50 p-4"><p className="text-xs text-slate-500">Gewerkte uren volgens ERP</p><p className="mt-1 text-xl font-bold">{preview.totaalUren.toLocaleString("nl-NL")}</p></div>
           <div className="rounded-xl bg-slate-50 p-4"><p className="text-xs text-slate-500">Historische loonkosten</p><p className="mt-1 text-xl font-bold">{euro(preview.totaalLoonkosten)}</p></div>
         </div>
+        {ontbrekendeMedewerkers.length > 0 && <div className="space-y-3 rounded-xl border border-indigo-200 bg-indigo-50/50 p-4">
+          <div>
+            <h3 className="font-semibold text-slate-900">Historische uurlonen voor medewerkers zonder ERP-profiel</h3>
+            <p className="mt-1 text-sm text-slate-600">Deze personen worden alleen als naam in het historische dienstenregister opgeslagen. Er wordt géén medewerkerprofiel aangemaakt en er komt niets in de actuele planning. De ingevulde bedragen worden als uurloonmomentopname op hun historische diensten bewaard.</p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {ontbrekendeMedewerkers.map((naam) => <label key={naam} className="block text-sm font-medium text-slate-700">
+              {naam}
+              <div className="mt-1 flex items-center gap-2">
+                <span className="text-slate-500">€</span>
+                <input type="number" min="0" max="1000" step="0.01" value={historischeUurlonen[naam] ?? ""} onChange={(event) => setHistorischeUurlonen((huidig) => ({ ...huidig, [naam]: event.target.value }))} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2" placeholder="Uurloon" />
+                <span className="whitespace-nowrap text-xs text-slate-500">per uur</span>
+              </div>
+            </label>)}
+          </div>
+          <button type="button" disabled={laden || !alleHistorischeUurlonenIngevuld} onClick={() => void verzend("preview")} className="rounded-xl border border-indigo-300 bg-white px-4 py-2 text-sm font-semibold text-indigo-800 disabled:cursor-not-allowed disabled:opacity-40">Herbereken historische loonkosten</button>
+        </div>}
         <div className={preview.aantalUrenVerschillen > 0 ? "rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900" : "rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900"}>
-          {preview.aantalUrenVerschillen} verschil(len) tussen CSV-uren en de ERP-pauzeberekening. {preview.aantalDubbel} dienst(en) bestaan al en worden niet opnieuw toegevoegd. Loonkosten worden berekend met het uurloon uit het ERP; eigenaar-uren blijven € 0.
+          {preview.aantalUrenVerschillen} verschil(len) tussen CSV-uren en de ERP-pauzeberekening. {preview.aantalDubbel} dienst(en) bestaan al en worden niet opnieuw toegevoegd. Loonkosten worden berekend met het uurloon uit ERP voor gekoppelde medewerkers en met het opgegeven historische uurloon voor namen zonder ERP-profiel; eigenaar-uren blijven € 0.
         </div>
         <div className="overflow-x-auto">
           <table className="min-w-full text-left text-sm">
@@ -111,7 +140,7 @@ export default function HistorischeImportClient({ vestigingen }: { vestigingen: 
           <input type="checkbox" checked={bevestigVerschillen} onChange={(event) => setBevestigVerschillen(event.target.checked)} className="mt-0.5 h-4 w-4" />
           Ik heb de verschillen tussen CSV-uren en de ERP-pauzeberekening gecontroleerd. De ERP-pauzeregels zijn leidend.
         </label>}
-        <button type="button" disabled={laden || preview.aantalNieuw === 0 || (preview.aantalUrenVerschillen > 0 && !bevestigVerschillen)} onClick={() => void verzend("import")} className="rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40">
+        <button type="button" disabled={laden || preview.aantalNieuw === 0 || !alleHistorischeUurlonenIngevuld || (preview.aantalUrenVerschillen > 0 && !bevestigVerschillen)} onClick={() => void verzend("import")} className="rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40">
           {laden ? "Importeren…" : "Bevestig en importeer week 9 t/m 34"}
         </button>
       </section>}
