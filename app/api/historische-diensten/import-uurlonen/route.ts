@@ -93,7 +93,7 @@ async function verwerken(request: NextRequest, previewOnly: boolean) {
 }
 export async function POST(request: NextRequest) {
   try {
-    const form = await request.formData();
+    const form = await request.clone().formData();
     const mode = String(form.get("mode") ?? "preview");
     return await verwerken(request, mode !== "import");
   } catch (error) {
