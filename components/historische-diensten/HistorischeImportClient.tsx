@@ -140,7 +140,7 @@ export default function HistorischeImportClient({ vestigingen }: { vestigingen: 
           <input type="checkbox" checked={bevestigVerschillen} onChange={(event) => setBevestigVerschillen(event.target.checked)} className="mt-0.5 h-4 w-4" />
           Ik heb de verschillen tussen CSV-uren en de ERP-pauzeberekening gecontroleerd. De ERP-pauzeregels zijn leidend.
         </label>}
-        <button type="button" disabled={laden || preview.aantalNieuw === 0 || !alleHistorischeUurlonenIngevuld || (preview.aantalUrenVerschillen > 0 && !bevestigVerschillen)} onClick={() => void verzend("import")} className="rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40">
+        <button type="button" disabled={laden || preview.aantalNieuw === 0 || !alleHistorischeUurlonenIngevuld || preview.ontbrekendeUurlonen.length > 0 || (preview.aantalUrenVerschillen > 0 && !bevestigVerschillen)} onClick={() => void verzend("import")} className="rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40">
           {laden ? "Importeren…" : "Bevestig en importeer week 9 t/m 34"}
         </button>
       </section>}
