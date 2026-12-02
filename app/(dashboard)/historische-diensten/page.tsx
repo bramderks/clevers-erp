@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { getCurrentUser, isEigenaar } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import HistorischeImportClient from "@/components/historische-diensten/HistorischeImportClient";
+import HistorischUurloonImportClient from "@/components/historische-diensten/HistorischUurloonImportClient";
 
 export default async function HistorischeDienstenPage() {
   const gebruiker = await getCurrentUser();
@@ -48,6 +49,7 @@ export default async function HistorischeDienstenPage() {
         </p>
       </div>
       <HistorischeImportClient vestigingen={toegankelijkeVestigingen.map(({ id, naam }) => ({ id, naam }))} />
+      <HistorischUurloonImportClient vestigingen={toegankelijkeVestigingen.map(({ id, naam }) => ({ id, naam }))} />
 
       <section className="space-y-4">
         <div>
