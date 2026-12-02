@@ -86,7 +86,7 @@ function parseGetal(waarde: string) {
   return waarde.trim() !== "" && Number.isFinite(nummer) ? nummer : null;
 }
 
-async function parseBestand(file: File, vestigingId: string): Promise<ImportRegel[]> {
+async function parseBestand(file: File, vestigingId: string, historischeUurlonen: Record<string, number>): Promise<ImportRegel[]> {
   const tekst = (await file.text()).replace(/^\uFEFF/, "");
   const regelsCsv = tekst.split(/\r?\n/).filter((regel) => regel.trim() !== "");
   if (regelsCsv.length < 2) throw new Error("Het CSV-bestand bevat geen diensten.");
@@ -137,7 +137,8 @@ async function parseBestand(file: File, vestigingId: string): Promise<ImportRege
     const begin = nederlandseDatumTijd(datum, begintijd);
     const einde = nederlandseDatumTijd(datum, eindtijd);
     const berekening = berekenGewerkteUren(begin, einde);
-    const uurloon = isEigenaar ? 0 : (medewerker?.uurloon == null ? null : Number(medewerker.uurloon));
+    const opgegevenHistorischUurloon = historischeUurlonen[medewerkerKey];
+    const uurloon = isEigenaar ? 0 : medewerker ? (medewerker.uurloon == null ? null : Number(medewerker.uurloon)) : (Number.isFinite(opgegevenHistorischUurloon) && opgegevenHistorischUurloon >= 0 ? opgegevenHistorischUurloon : null);
     const loonkosten = isEigenaar || uurloon == null ? 0 : Number((berekening.gewerkteUren * uurloon).toFixed(4));
     const bronTab = get("Bronblad") || "CSV";
     const bronCel = get("Broncel") || String(index + 1);
@@ -174,7 +175,18 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Deze historische import is uitsluitend beschikbaar voor de vestiging Nijmegen." }, { status: 403 });
     }
 
-    const regels = await parseBestand(file, vestigingId);
+    let historischeUurlonen: Record<string, number> = {};
+    const ruweUurlonen = form.get("historischeUurlonen");
+    if (typeof ruweUurlonen === "string" && ruweUurlonen.trim()) {
+      const parsed = JSON.parse(ruweUurlonen);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Ongeldige lijst met historische uurlonen.");
+      for (const [naam, waarde] of Object.entries(parsed)) {
+        const bedrag = Number(waarde);
+        if (!Number.isFinite(bedrag) || bedrag < 0 || bedrag > 1000) throw new Error("Ongeldig uurloon voor " + naam + ".");
+        historischeUurlonen[normNaam(naam)] = bedrag;
+      }
+    }
+    const regels = await parseBestand(file, vestigingId, historischeUurlonen);
     if (regels.length === 0) throw new Error("Geen diensten gevonden in week 9 t/m 34. Controleer het CSV-bestand.");
     const sleutels = regels.map((regel) => regel.importSleutel);
     const bestaand = await prisma.historischeDienst.findMany({
@@ -186,6 +198,7 @@ export async function POST(request: NextRequest) {
     const verschillen = regels.filter((regel) => regel.verschilUren != null && Math.abs(regel.verschilUren) > 0.001);
     const totaalUren = regels.reduce((totaal, regel) => totaal + regel.gewerkteUren, 0);
     const totaalLoonkosten = regels.reduce((totaal, regel) => totaal + (regel.loonkosten ?? 0), 0);
+    const ontbrekendeUurlonen = [...new Set(regels.filter((regel) => !regel.medewerkerId && !regel.isEigenaar && regel.uurloon == null).map((regel) => regel.medewerkerNaam))];
 
     if (mode === "preview") {
       return NextResponse.json({
@@ -193,9 +206,11 @@ export async function POST(request: NextRequest) {
         aantalDiensten: regels.length, aantalNieuw: nieuw.length, aantalDubbel: bestaand.length,
         totaalUren: Number(totaalUren.toFixed(2)), totaalLoonkosten: Number(totaalLoonkosten.toFixed(2)),
         aantalUrenVerschillen: verschillen.length, aantalKostenVerschillen: 0, regels,
+        ontbrekendeUurlonen,
       });
     }
     if (mode !== "import") throw new Error("Ongeldige importmodus.");
+    if (ontbrekendeUurlonen.length > 0) throw new Error("Vul eerst het historische uurloon in voor: " + ontbrekendeUurlonen.join(", ") + ".");
     if (verschillen.length > 0 && !bevestigVerschillen) {
       return NextResponse.json({ error: "Er zijn verschillen tussen CSV-uren en de ERP-pauzeberekening. Controleer de preview en bevestig deze expliciet.", aantalUrenVerschillen: verschillen.length }, { status: 409 });
     }
