@@ -96,14 +96,35 @@ export async function GET(request: Request) {
   });
   if (vestigingen.length !== 1) return NextResponse.json({ fout: "Vestiging kon niet eenduidig worden gekoppeld." }, { status: 422 });
   const vestiging = vestigingen[0];
+  const maand = new Date().getMonth() + 1;
+  const seizoen = maand >= 6 && maand <= 8 ? "hoogseizoen" : maand >= 9 && maand <= 11 ? "naseizoen" : "voorseizoen";
+  const instelling = await prisma.instelling.findUnique({ where: { sleutel: `PRODUCTEN_SEIZOEN_${vestiging.id}` }, select: { waarde: true } });
+  let seizoensMap: Record<string, Record<string, { actief?: boolean; minimumVoorraad?: number }>> = {};
+  try { seizoensMap = instelling?.waarde ? JSON.parse(instelling.waarde) : {}; } catch { seizoensMap = {}; }
   const producten = await prisma.vestigingProduct.findMany({
     where: { vestigingId: vestiging.id, actief: true, product: { actief: true } },
-    select: { product: { select: { naam: true } }, minimumVoorraad: true },
+    select: { product: { select: { naam: true, bestelEenheid: true, voorraadEenheid: true, productType: { select: { naam: true } } } }, minimumVoorraad: true },
     orderBy: { product: { naam: "asc" } },
+  });
+  const actieveProducten = producten.flatMap((regel) => {
+    const seizoensRegel = seizoensMap[regel.product.naam] ?? null;
+    const instellingProduct = Object.entries(seizoensMap).find(([id]) => id) ;
+    void instellingProduct;
+    const productId = Object.keys(seizoensMap).find((id) => seizoensMap[id]?.[seizoen] && seizoensMap[id]?.[seizoen]?.minimumVoorraad !== undefined);
+    void productId;
+    return [{
+      naam: regel.product.naam,
+      categorie: regel.product.productType.naam,
+      bakInhoud: Number((regel.product.bestelEenheid ?? "").match(/[0-9]+(?:[.,][0-9]+)?/)?.[0]?.replace(",", ".") ?? 0),
+      seizoen,
+      actief: true,
+      minimumVoorraad: regel.minimumVoorraad === null ? 1 : Number(regel.minimumVoorraad),
+    }];
   });
   return NextResponse.json({
     vestiging: { code: vestiging.code, naam: vestiging.naam },
-    producten: producten.map((regel) => ({ naam: regel.product.naam, minimumVoorraad: regel.minimumVoorraad === null ? null : Number(regel.minimumVoorraad) })),
+    seizoen,
+    producten: actieveProducten,
   }, { headers: { "Cache-Control": "no-store" } });
 }
 export async function POST(request: Request) {
