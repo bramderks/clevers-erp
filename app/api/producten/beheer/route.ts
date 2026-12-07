@@ -59,7 +59,7 @@ export async function GET(request: NextRequest) {
       const defaults = standaardSeizoenen(Boolean(p.actief && (relatie?.actief ?? true)));
       const seizoenen = Object.fromEntries(SEIZOENEN.map((s) => [s, {
         ...(defaults[s]), ...(opgeslagen?.[s] ?? {}),
-        minimumVoorraad: opgeslagen?.[s]?.minimumVoorraad ?? (relatie?.minimumVoorraad == null ? 1 : Number(relatie.minimumVoorraad)),
+        minimumVoorraad: opgeslagen?.[s]?.minimumVoorraad ?? (["Schepijs", "Speciaal ijs"].includes(p.productType.naam) ? (relatie?.minimumVoorraad == null ? 1 : Number(relatie.minimumVoorraad)) : 0),
       }])) as Record<Seizoen, SeizoenInstelling>;
       return {
         id: p.id, naam: p.naam, categorie: p.productType.naam, categorieId: p.productTypeId,
@@ -118,13 +118,16 @@ export async function POST(request: NextRequest) {
       const key = `PRODUCTEN_SEIZOEN_${vestigingId}`;
       const huidige = await tx.instelling.findUnique({ where: { sleutel: key } });
       const map = parseInstellingen(huidige?.waarde);
-      map[opgeslagenId] = seizoenen;
+      const seizoensInstellingen = !productId && !["Schepijs", "Speciaal ijs"].includes(type.naam)
+        ? Object.fromEntries(SEIZOENEN.map((s) => [s, { ...seizoenen[s], minimumVoorraad: 0 }])) as Record<Seizoen, SeizoenInstelling>
+        : seizoenen;
+      map[opgeslagenId] = seizoensInstellingen;
       await tx.instelling.upsert({
         where: { sleutel: key },
         create: { sleutel: key, waarde: JSON.stringify(map), categorie: "PRODUCTEN", omschrijving: "Seizoensinstellingen en minimumvoorraden per vestiging" },
         update: { waarde: JSON.stringify(map) },
       });
-      const actiefInSeizoen = Object.values(seizoenen).some((s) => s.actief);
+      const actiefInSeizoen = Object.values(seizoensInstellingen).some((s) => s.actief);
       await tx.vestigingProduct.upsert({ where: { vestigingId_productId: { vestigingId, productId: opgeslagenId } }, create: { vestigingId, productId: opgeslagenId, actief: actiefInSeizoen }, update: { actief: actiefInSeizoen } });
       const alleActieve = await tx.instelling.findMany({ where: { sleutel: { startsWith: "PRODUCTEN_SEIZOEN_" } }, select: { waarde: true } });
       const ergensActief = alleActieve.some((item) => {
