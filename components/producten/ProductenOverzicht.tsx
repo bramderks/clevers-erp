@@ -27,9 +27,11 @@ function soortIJs(categorie: string) {
 export default function ProductenOverzicht({
   producten,
   magSynchroniseren,
+  isBronweergave = false,
 }: {
   producten: Product[];
   magSynchroniseren: boolean;
+  isBronweergave?: boolean;
 }) {
   const [tab, setTab] = useState<Tab>("alles");
   const [zoekterm, setZoekterm] = useState("");
@@ -86,6 +88,7 @@ export default function ProductenOverzicht({
         <div>
           <p className="text-sm text-slate-500">Assortimentbeheer</p>
           <p className="mt-1 text-sm text-slate-600">Centrale productcatalogus voor de Clevers-vestigingen.</p>
+          {isBronweergave && <p className="mt-1 text-xs font-medium text-amber-700">Bronweergave: de 111 regels worden getoond vanuit het Nijmegen-bestand. Synchroniseer om ze op te slaan in de productdatabase.</p>}
         </div>
         {magSynchroniseren && (
           <button onClick={synchroniseerCatalogus} disabled={synchroniseren} className="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-60">
