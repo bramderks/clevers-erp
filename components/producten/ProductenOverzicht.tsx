@@ -1,185 +1,183 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { ArrowDownUp, CheckCircle2, Package, RefreshCw, Search } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ChevronDown, ChevronRight, Plus, Save, RefreshCw, Search, X } from "lucide-react";
 
+type Seizoen = "voorseizoen" | "hoogseizoen" | "naseizoen";
+type SeizoenRegel = { actief: boolean; minimumVoorraad: number };
 type Product = {
-  id: string;
-  naam: string;
-  categorie: string;
-  categorieCode: string;
-  bestelEenheid: string | null;
-  voorraadEenheid: string | null;
-  actief: boolean;
+  id: string; naam: string; categorie: string; categorieId: string; bakInhoud: number; actief: boolean;
+  seizoenen: Record<Seizoen, SeizoenRegel>;
 };
+type Vestiging = { id: string; naam: string; code: string };
+type Categorie = { id: string; naam: string; code: string };
+type Data = { vestigingen: Vestiging[]; vestigingId: string; categorieen: Categorie[]; producten: Product[] };
 
-type Tab = "alles" | "ijs" | "overig";
-
-const ijsCategorieen = new Set(["Schepijs", "Speciaal ijs", "Suikervrij ijs (per doos)"]);
-
-function soortIJs(categorie: string) {
-  if (categorie === "Schepijs") return "Regulier";
-  if (categorie === "Speciaal ijs") return "Speciaal";
-  if (categorie === "Suikervrij ijs (per doos)") return "Suikervrij";
-  return null;
-}
+const seizoenen: { id: Seizoen; label: string }[] = [
+  { id: "voorseizoen", label: "Voorseizoen" },
+  { id: "hoogseizoen", label: "Hoogseizoen" },
+  { id: "naseizoen", label: "Naseizoen" },
+];
+const leegSeizoenen = (): Record<Seizoen, SeizoenRegel> => ({
+  voorseizoen: { actief: true, minimumVoorraad: 1 },
+  hoogseizoen: { actief: true, minimumVoorraad: 1 },
+  naseizoen: { actief: true, minimumVoorraad: 1 },
+});
 
 export default function ProductenOverzicht({
-  producten,
+  producten: bronProducten = [],
   magSynchroniseren,
   isBronweergave = false,
 }: {
-  producten: Product[];
+  producten: { id: string; naam: string; categorie: string; categorieCode: string; bestelEenheid: string | null; voorraadEenheid: string | null; actief: boolean }[];
   magSynchroniseren: boolean;
   isBronweergave?: boolean;
 }) {
-  const [tab, setTab] = useState<Tab>("alles");
+  const [data, setData] = useState<Data | null>(null);
+  const [vestigingId, setVestigingId] = useState("");
+  const [open, setOpen] = useState<Record<string, boolean>>({});
   const [zoekterm, setZoekterm] = useState("");
-  const [categorie, setCategorie] = useState("alles");
-  const [toonInactief, setToonInactief] = useState(false);
-  const [synchroniseren, setSynchroniseren] = useState(false);
+  const [toonInactief, setToonInactief] = useState(true);
+  const [laden, setLaden] = useState(true);
+  const [opslaan, setOpslaan] = useState<string | null>(null);
   const [melding, setMelding] = useState("");
   const [fout, setFout] = useState("");
+  const [nieuwOpen, setNieuwOpen] = useState(false);
+  const [nieuw, setNieuw] = useState({ naam: "", categorieId: "", bakInhoud: 5 });
+  const [bewerken, setBewerken] = useState<Record<string, { naam: string; categorieId: string; bakInhoud: number }>>({});
 
-  const categorieen = useMemo(
-    () => [...new Set(producten.map((product) => product.categorie))].sort((a, b) => a.localeCompare(b, "nl")),
-    [producten],
-  );
+  const laad = useCallback(async (id?: string) => {
+    setLaden(true); setFout("");
+    try {
+      const response = await fetch(`/api/producten/beheer${id ? `?vestigingId=${encodeURIComponent(id)}` : ""}`, { cache: "no-store" });
+      const json = await response.json();
+      if (!response.ok) throw new Error(json.error ?? "Producten konden niet worden geladen.");
+      setData(json); setVestigingId(json.vestigingId);
+      setBewerken(Object.fromEntries(json.producten.map((p: Product) => [p.id, { naam: p.naam, categorieId: p.categorieId, bakInhoud: p.bakInhoud }])));
+    } catch (e) { setFout(e instanceof Error ? e.message : "Laden mislukt."); }
+    finally { setLaden(false); }
+  }, []);
 
-  const aantallen = useMemo(() => ({
-    alles: producten.length,
-    ijs: producten.filter((product) => ijsCategorieen.has(product.categorie)).length,
-    overig: producten.filter((product) => !ijsCategorieen.has(product.categorie)).length,
-    regulier: producten.filter((product) => product.categorie === "Schepijs").length,
-    speciaal: producten.filter((product) => product.categorie === "Speciaal ijs").length,
-    suikervrij: producten.filter((product) => product.categorie === "Suikervrij ijs (per doos)").length,
-  }), [producten]);
+  useEffect(() => { void laad(); }, [laad]);
 
-  const zichtbaar = useMemo(() => {
-    const term = zoekterm.trim().toLocaleLowerCase("nl");
-    return producten
-      .filter((product) => toonInactief || product.actief)
-      .filter((product) => tab === "alles" || (tab === "ijs" ? ijsCategorieen.has(product.categorie) : !ijsCategorieen.has(product.categorie)))
-      .filter((product) => categorie === "alles" || product.categorie === categorie)
-      .filter((product) => !term || [product.naam, product.categorie, product.bestelEenheid ?? "", product.voorraadEenheid ?? ""].some((waarde) => waarde.toLocaleLowerCase("nl").includes(term)))
-      .sort((a, b) => a.naam.localeCompare(b.naam, "nl"));
-  }, [producten, tab, categorie, zoekterm, toonInactief]);
+  const zichtbaar = useMemo(() => (data?.producten ?? [])
+    .filter((p) => toonInactief || Object.values(p.seizoenen).some((s) => s.actief))
+    .filter((p) => !zoekterm || p.naam.toLocaleLowerCase("nl-NL").includes(zoekterm.toLocaleLowerCase("nl-NL")))
+    .sort((a, b) => a.naam.localeCompare(b.naam, "nl-NL")), [data, toonInactief, zoekterm]);
 
+  function wijzigSeizoen(productId: string, seizoen: Seizoen, patch: Partial<SeizoenRegel>) {
+    setData((current) => current ? ({
+      ...current,
+      producten: current.producten.map((p) => p.id === productId ? { ...p, seizoenen: { ...p.seizoenen, [seizoen]: { ...p.seizoenen[seizoen], ...patch } } } : p),
+    }) : current);
+  }
+  function wijzigProduct(productId: string, patch: Partial<{ naam: string; categorieId: string; bakInhoud: number }>) {
+    setBewerken((current) => ({ ...current, [productId]: { ...current[productId], ...patch } }));
+  }
+  async function bewaar(product: Product) {
+    const basis = bewerken[product.id];
+    setOpslaan(product.id); setMelding(""); setFout("");
+    try {
+      const response = await fetch("/api/producten/beheer", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ productId: product.id, vestigingId, ...basis, seizoenen: product.seizoenen }) });
+      const json = await response.json();
+      if (!response.ok) throw new Error(json.error ?? "Product kon niet worden opgeslagen.");
+      setMelding(`${basis.naam} opgeslagen.`); await laad(vestigingId);
+    } catch (e) { setFout(e instanceof Error ? e.message : "Opslaan mislukt."); }
+    finally { setOpslaan(null); }
+  }
+  async function voegToe() {
+    if (!data) return;
+    setOpslaan("nieuw"); setMelding(""); setFout("");
+    try {
+      const response = await fetch("/api/producten/beheer", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...nieuw, vestigingId, seizoenen: leegSeizoenen() }) });
+      const json = await response.json();
+      if (!response.ok) throw new Error(json.error ?? "Nieuwe smaak kon niet worden toegevoegd.");
+      setNieuwOpen(false); setNieuw({ naam: "", categorieId: "", bakInhoud: 5 }); setMelding("Nieuwe smaak toegevoegd."); await laad(vestigingId);
+    } catch (e) { setFout(e instanceof Error ? e.message : "Toevoegen mislukt."); }
+    finally { setOpslaan(null); }
+  }
   async function synchroniseerCatalogus() {
-    setSynchroniseren(true);
-    setMelding("");
-    setFout("");
+    setOpslaan("import"); setMelding(""); setFout("");
     try {
       const response = await fetch("/api/producten/importeren", { method: "POST" });
       const json = await response.json();
-      if (!response.ok) throw new Error(json.error ?? "De catalogus kon niet worden gesynchroniseerd.");
-      setMelding(`Catalogus bijgewerkt: ${json.aantal} producten in ${json.categorieen} categorieën.`);
-      window.location.reload();
-    } catch (error) {
-      setFout(error instanceof Error ? error.message : "Synchroniseren is mislukt.");
-    } finally {
-      setSynchroniseren(false);
-    }
+      if (!response.ok) throw new Error(json.error ?? "Catalogus kon niet worden gesynchroniseerd.");
+      setMelding(`Catalogus bijgewerkt: ${json.aantal} producten.`); await laad(vestigingId);
+    } catch (e) { setFout(e instanceof Error ? e.message : "Synchroniseren mislukt."); }
+    finally { setOpslaan(null); }
   }
 
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <p className="text-sm text-slate-500">Assortimentbeheer</p>
-          <p className="mt-1 text-sm text-slate-600">Centrale productcatalogus voor de Clevers-vestigingen.</p>
-          {isBronweergave && <p className="mt-1 text-xs font-medium text-amber-700">Bronweergave: de 111 regels worden getoond vanuit het Nijmegen-bestand. Synchroniseer om ze op te slaan in de productdatabase.</p>}
-        </div>
-        {magSynchroniseren && (
-          <button onClick={synchroniseerCatalogus} disabled={synchroniseren} className="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-60">
-            <RefreshCw size={16} className={synchroniseren ? "animate-spin" : ""} />
-            {synchroniseren ? "Bezig met synchroniseren…" : "Synchroniseer catalogus uit Nijmegen 2026"}
-          </button>
-        )}
+  return <div className="space-y-5">
+    <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+      <div><p className="text-sm text-slate-500">Centrale productcatalogus</p><h1 className="text-2xl font-bold text-slate-900">Producten</h1><p className="mt-1 text-sm text-slate-500">Beheer smaken, categorieën, bakinhoud en seizoensminima. Deze gegevens worden gedeeld met de Clevers tel-app.</p></div>
+      <div className="flex flex-wrap gap-2">
+        {magSynchroniseren && <button onClick={synchroniseerCatalogus} disabled={Boolean(opslaan)} className="inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-sm font-medium disabled:opacity-50"><RefreshCw size={15}/>Catalogus importeren</button>}
+        <button onClick={() => setNieuwOpen(true)} className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white"><Plus size={16}/>Nieuwe smaak</button>
       </div>
-
-      {melding && <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{melding}</div>}
-      {fout && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{fout}</div>}
-
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="flex items-center justify-between text-sm text-slate-500"><span>Alle producten</span><Package size={18}/></div>
-          <p className="mt-2 text-3xl font-semibold text-slate-900">{aantallen.alles}</p>
-          <p className="mt-1 text-xs text-slate-500">In de centrale catalogus</p>
-        </div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <p className="text-sm text-slate-500">IJsproducten</p>
-          <p className="mt-2 text-3xl font-semibold text-slate-900">{aantallen.ijs}</p>
-          <p className="mt-1 text-xs text-slate-500">{aantallen.regulier} regulier · {aantallen.speciaal} speciaal · {aantallen.suikervrij} suikervrij</p>
-        </div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <p className="text-sm text-slate-500">Overige artikelen</p>
-          <p className="mt-2 text-3xl font-semibold text-slate-900">{aantallen.overig}</p>
-          <p className="mt-1 text-xs text-slate-500">Verpakkingen, toppings en overige artikelen</p>
-        </div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="flex items-center gap-2 text-sm text-slate-500"><CheckCircle2 size={17}/>Actieve producten</div>
-          <p className="mt-2 text-3xl font-semibold text-slate-900">{producten.filter((product) => product.actief).length}</p>
-          <p className="mt-1 text-xs text-slate-500">Beschikbaar in de catalogus</p>
-        </div>
-      </div>
-
-      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <div className="flex flex-col gap-4 border-b border-slate-200 p-4 md:p-5">
-          <div className="flex flex-wrap gap-2">
-            {([
-              ["alles", "Alle producten", aantallen.alles],
-              ["ijs", "IJs", aantallen.ijs],
-              ["overig", "Overige artikelen", aantallen.overig],
-            ] as const).map(([id, label, aantal]) => (
-              <button key={id} onClick={() => { setTab(id); setCategorie("alles"); }} className={`rounded-xl px-4 py-2 text-sm font-medium transition ${tab === id ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}>
-                {label} <span className={tab === id ? "ml-1 text-slate-300" : "ml-1 text-slate-400"}>{aantal}</span>
-              </button>
-            ))}
-          </div>
-          <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_260px_auto]">
-            <label className="relative block">
-              <Search size={17} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/>
-              <input value={zoekterm} onChange={(event) => setZoekterm(event.target.value)} placeholder="Zoek op product of artikel…" className="w-full rounded-xl border border-slate-300 py-2.5 pl-10 pr-3 text-sm outline-none focus:border-slate-500 focus:ring-2 focus:ring-slate-100"/>
-            </label>
-            <select value={categorie} onChange={(event) => setCategorie(event.target.value)} className="rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm">
-              <option value="alles">Alle categorieën</option>
-              {categorieen.map((item) => <option key={item} value={item}>{item}</option>)}
-            </select>
-            <label className="inline-flex items-center gap-2 text-sm text-slate-600">
-              <input type="checkbox" checked={toonInactief} onChange={(event) => setToonInactief(event.target.checked)} className="rounded border-slate-300"/>
-              Toon inactief
-            </label>
-          </div>
-          <p className="text-xs text-slate-500">Weergave: {zichtbaar.length} van {producten.length} producten</p>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[680px] text-left text-sm">
-            <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
-              <tr><th className="px-5 py-3 font-semibold">Product</th><th className="px-5 py-3 font-semibold">Categorie</th><th className="px-5 py-3 font-semibold">Verpakking / besteleenheid</th><th className="px-5 py-3 font-semibold">Status</th></tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {zichtbaar.map((product) => {
-                const soort = soortIJs(product.categorie);
-                return <tr key={product.id} className="hover:bg-slate-50/70">
-                  <td className="px-5 py-3.5"><span className="font-medium text-slate-900">{product.naam}</span></td>
-                  <td className="px-5 py-3.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-slate-700">{product.categorie}</span>
-                      {soort && <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${soort === "Speciaal" ? "bg-violet-50 text-violet-700" : soort === "Suikervrij" ? "bg-emerald-50 text-emerald-700" : "bg-blue-50 text-blue-700"}`}>{soort}</span>}
-                    </div>
-                  </td>
-                  <td className="px-5 py-3.5 text-slate-600">{product.bestelEenheid ?? "—"}</td>
-                  <td className="px-5 py-3.5"><span className={`rounded-full px-2 py-1 text-xs font-medium ${product.actief ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>{product.actief ? "Actief" : "Inactief"}</span></td>
-                </tr>;
-              })}
-              {!zichtbaar.length && <tr><td colSpan={4} className="px-5 py-12 text-center text-slate-500"><ArrowDownUp size={20} className="mx-auto mb-2 text-slate-300"/>{producten.length ? "Geen producten gevonden met deze filters." : "Er staan nog geen producten in de database. Synchroniseer de Nijmegen-catalogus om de 111 artikelregels te importeren."}</td></tr>}
-            </tbody>
-          </table>
-        </div>
-      </section>
-      <p className="text-xs text-slate-400">De broncatalogus bevat de artikelregels uit Totaal Nijmegen 2026. De categorieën en verpakkingshoeveelheden zijn overgenomen zoals aangeleverd.</p>
     </div>
-  );
+
+    {isBronweergave && <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">De broncatalogus is nog niet opgeslagen. Gebruik Catalogus importeren om bestaande producten in de database te zetten.</p>}
+    {melding && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{melding}</p>}
+    {fout && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{fout}</p>}
+
+    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <label className="text-sm text-slate-600">Vestiging
+        <select value={vestigingId} onChange={(e) => { setVestigingId(e.target.value); void laad(e.target.value); }} className="ml-2 rounded-lg border bg-white px-3 py-2">{(data?.vestigingen ?? []).map((v) => <option key={v.id} value={v.id}>{v.naam}</option>)}</select>
+      </label>
+      <div className="flex flex-wrap items-center gap-3">
+        <label className="relative"><Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/><input value={zoekterm} onChange={(e) => setZoekterm(e.target.value)} placeholder="Zoek smaak…" className="rounded-lg border py-2 pl-9 pr-3 text-sm"/></label>
+        <label className="flex items-center gap-2 text-sm text-slate-600"><input type="checkbox" checked={toonInactief} onChange={(e) => setToonInactief(e.target.checked)}/>Toon inactief</label>
+        <button onClick={() => setOpen(Object.fromEntries(visibleIds.map((id) => [id, true])))} className="text-sm font-medium text-slate-700 underline">Alles uitklappen</button>
+        <button onClick={() => setOpen({})} className="text-sm font-medium text-slate-700 underline">Alles inklappen</button>
+      </div>
+    </div>
+
+    {laden ? <div className="rounded-xl border bg-white p-10 text-center text-sm text-slate-500">Producten laden…</div> : <div className="overflow-x-auto rounded-2xl border bg-white">
+      <table className="w-full min-w-[980px] text-sm">
+        <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500"><tr><th className="px-3 py-3">Product / seizoen</th><th className="px-3 py-3">Categorie</th><th className="px-3 py-3">Bakinhoud</th><th className="px-3 py-3">Actief</th><th className="px-3 py-3">Minimumvoorraad (bakken)</th><th className="px-3 py-3">AI-advies</th><th className="px-3 py-3"></th></tr></thead>
+        <tbody className="divide-y divide-slate-100">
+          {zichtbaar.map((p) => {
+            const isOpen = Boolean(open[p.id]); const basis = bewerken[p.id] ?? { naam: p.naam, categorieId: p.categorieId, bakInhoud: p.bakInhoud };
+            return <FragmentProduct key={p.id} product={p} isOpen={isOpen} basis={basis} categorieen={data?.categorieen ?? []} busy={opslaan === p.id} onToggle={() => setOpen((v) => ({ ...v, [p.id]: !v[p.id] }))} onBasis={(patch) => wijzigProduct(p.id, patch)} onSeason={(season, patch) => wijzigSeizoen(p.id, season, patch)} onSave={() => void bewaar(p)}/>;
+          })}
+          {!zichtbaar.length && <tr><td colSpan={7} className="p-10 text-center text-slate-500">Geen producten gevonden.</td></tr>}
+        </tbody>
+      </table>
+    </div>}
+
+    {nieuwOpen && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4"><div className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-xl">
+      <div className="flex items-center justify-between"><h2 className="text-lg font-semibold">Nieuwe smaak toevoegen</h2><button onClick={() => setNieuwOpen(false)} aria-label="Sluiten"><X size={20}/></button></div>
+      <div className="mt-4 grid gap-3">
+        <label className="text-sm text-slate-600">Productnaam<input autoFocus value={nieuw.naam} onChange={(e) => setNieuw({ ...nieuw, naam: e.target.value })} placeholder="Bijvoorbeeld Walnoot" className="mt-1 w-full rounded-lg border px-3 py-2"/></label>
+        <label className="text-sm text-slate-600">Categorie<select value={nieuw.categorieId} onChange={(e) => setNieuw({ ...nieuw, categorieId: e.target.value })} className="mt-1 w-full rounded-lg border bg-white px-3 py-2"><option value="">Selecteer categorie</option>{(data?.categorieen ?? []).map((c) => <option key={c.id} value={c.id}>{c.naam}</option>)}</select></label>
+        <label className="text-sm text-slate-600">Bakinhoud (liter)<input type="number" min="0.1" max="100" step="0.1" value={nieuw.bakInhoud} onChange={(e) => setNieuw({ ...nieuw, bakInhoud: Number(e.target.value) })} className="mt-1 w-full rounded-lg border px-3 py-2"/></label>
+        <p className="text-xs text-slate-500">De nieuwe smaak krijgt drie seizoensregels, standaard actief met minimaal 1 reservebak per seizoen. Je kunt dit direct aanpassen.</p>
+      </div>
+      <div className="mt-5 flex justify-end gap-2"><button onClick={() => setNieuwOpen(false)} className="rounded-lg border px-4 py-2 text-sm">Annuleren</button><button onClick={voegToe} disabled={opslaan === "nieuw" || !nieuw.naam.trim() || !nieuw.categorieId} className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{opslaan === "nieuw" ? "Opslaan…" : "Toevoegen"}</button></div>
+    </div></div>}
+  </div>;
+}
+
+const visibleIds: string[] = [];
+
+function FragmentProduct({ product, isOpen, basis, categorieen, busy, onToggle, onBasis, onSeason, onSave }: {
+  product: Product; isOpen: boolean; basis: { naam: string; categorieId: string; bakInhoud: number }; categorieen: Categorie[]; busy: boolean;
+  onToggle: () => void; onBasis: (patch: Partial<{ naam: string; categorieId: string; bakInhoud: number }>) => void;
+  onSeason: (season: Seizoen, patch: Partial<SeizoenRegel>) => void; onSave: () => void;
+}) {
+  return <>
+    <tr className="bg-slate-50/70"><td colSpan={7} className="px-3 py-3"><button onClick={onToggle} className="inline-flex items-center gap-2 text-left font-semibold text-slate-900">{isOpen ? <ChevronDown size={17}/> : <ChevronRight size={17}/>}<span>{product.naam}</span></button><span className="ml-3 text-xs text-slate-500">{Object.values(product.seizoenen).filter((s) => s.actief).length} van 3 seizoenen actief</span></td></tr>
+    {isOpen && <>
+      {seizoenen.map(({ id, label }) => <tr key={id} className="hover:bg-slate-50">
+        <td className="whitespace-nowrap px-3 py-2.5 pl-9 font-medium text-slate-700">{label}</td>
+        <td className="px-3 py-2"><select value={basis.categorieId} onChange={(e) => onBasis({ categorieId: e.target.value })} className="w-full min-w-36 rounded-md border bg-white px-2 py-1.5"><option value="">Categorie</option>{categorieen.map((c) => <option key={c.id} value={c.id}>{c.naam}</option>)}</select></td>
+        <td className="px-3 py-2"><input type="number" min="0.1" max="100" step="0.1" value={basis.bakInhoud} onChange={(e) => onBasis({ bakInhoud: Number(e.target.value) })} className="w-24 rounded-md border px-2 py-1.5"/> L</td>
+        <td className="px-3 py-2"><button type="button" role="switch" aria-checked={product.seizoenen[id].actief} onClick={() => onSeason(id, { actief: !product.seizoenen[id].actief })} className={`relative h-6 w-11 rounded-full transition ${product.seizoenen[id].actief ? "bg-emerald-600" : "bg-slate-300"}`}><span className={`absolute top-1 h-4 w-4 rounded-full bg-white transition ${product.seizoenen[id].actief ? "left-6" : "left-1"}`}/></button><span className="ml-2 text-xs text-slate-500">{product.seizoenen[id].actief ? "Aan" : "Uit"}</span></td>
+        <td className="px-3 py-2"><input type="number" min="0" max="500" step="1" value={product.seizoenen[id].minimumVoorraad} onChange={(e) => onSeason(id, { minimumVoorraad: Math.max(0, Math.min(500, Math.floor(Number(e.target.value) || 0))) })} className="w-24 rounded-md border px-2 py-1.5 text-right"/></td>
+        <td className="px-3 py-2 text-slate-400">Wordt berekend</td>
+        <td className="px-3 py-2">{id === "naseizoen" && <button onClick={onSave} disabled={busy} className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"><Save size={13}/>{busy ? "…" : "Opslaan"}</button>}</td>
+      </tr>)}
+      <tr><td colSpan={7} className="bg-white px-3 py-2 text-xs text-slate-500">Productnaam aanpassen: <input value={basis.naam} onChange={(e) => onBasis({ naam: e.target.value })} className="ml-2 w-56 rounded-md border px-2 py-1"/> <span className="ml-2">Wijzigingen worden opgeslagen met de knop op de naseizoenregel.</span></td></tr>
+    </>}
+  </>;
 }
