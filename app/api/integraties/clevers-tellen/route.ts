@@ -102,30 +102,30 @@ export async function GET(request: Request) {
   let seizoensMap: Record<string, Record<string, { actief?: boolean; minimumVoorraad?: number }>> = {};
   try { seizoensMap = instelling?.waarde ? JSON.parse(instelling.waarde) : {}; } catch { seizoensMap = {}; }
   const producten = await prisma.vestigingProduct.findMany({
-    where: { vestigingId: vestiging.id, actief: true, product: { actief: true } },
+    where: { vestigingId: vestiging.id },
     select: {
-      product: { select: { id: true, naam: true, bestelEenheid: true, voorraadEenheid: true, productType: { select: { naam: true } } } },
+      product: { select: { id: true, naam: true, actief: true, bestelEenheid: true, voorraadEenheid: true, productType: { select: { naam: true } } } },
       minimumVoorraad: true,
+      actief: true,
     },
     orderBy: { product: { naam: "asc" } },
   });
-  const actieveProducten = producten.flatMap((regel) => {
+  const catalogus = producten.map((regel) => {
     const seizoensRegel = seizoensMap[regel.product.id]?.[seizoen];
-    if (seizoensRegel?.actief === false) return [];
     const inhoud = (regel.product.bestelEenheid ?? "").match(/[0-9]+(?:[.,][0-9]+)?/)?.[0] ?? "0";
-    return [{
+    return {
       naam: regel.product.naam,
       categorie: regel.product.productType.naam,
       bakInhoud: Number(inhoud.replace(",", ".")),
       seizoen,
-      actief: true,
+      actief: regel.actief && regel.product.actief && (seizoensRegel?.actief ?? true),
       minimumVoorraad: seizoensRegel?.minimumVoorraad ?? (regel.minimumVoorraad === null ? 1 : Number(regel.minimumVoorraad)),
-    }];
+    };
   });
   return NextResponse.json({
     vestiging: { code: vestiging.code, naam: vestiging.naam },
     seizoen,
-    producten: actieveProducten,
+    producten: catalogus,
   }, { headers: { "Cache-Control": "no-store" } });
 }
 export async function POST(request: Request) {
