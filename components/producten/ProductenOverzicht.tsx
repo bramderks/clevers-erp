@@ -127,7 +127,7 @@ export default function ProductenOverzicht({
       <div className="flex flex-wrap items-center gap-3">
         <label className="relative"><Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/><input value={zoekterm} onChange={(e) => setZoekterm(e.target.value)} placeholder="Zoek smaak…" className="rounded-lg border py-2 pl-9 pr-3 text-sm"/></label>
         <label className="flex items-center gap-2 text-sm text-slate-600"><input type="checkbox" checked={toonInactief} onChange={(e) => setToonInactief(e.target.checked)}/>Toon inactief</label>
-        <button onClick={() => setOpen(Object.fromEntries(visibleIds.map((id) => [id, true])))} className="text-sm font-medium text-slate-700 underline">Alles uitklappen</button>
+        <button onClick={() => setOpen(Object.fromEntries(zichtbaar.map((p) => [p.id, true])))} className="text-sm font-medium text-slate-700 underline">Alles uitklappen</button>
         <button onClick={() => setOpen({})} className="text-sm font-medium text-slate-700 underline">Alles inklappen</button>
       </div>
     </div>
@@ -158,7 +158,6 @@ export default function ProductenOverzicht({
   </div>;
 }
 
-const visibleIds: string[] = [];
 
 function FragmentProduct({ product, isOpen, basis, categorieen, busy, onToggle, onBasis, onSeason, onSave }: {
   product: Product; isOpen: boolean; basis: { naam: string; categorieId: string; bakInhoud: number }; categorieen: Categorie[]; busy: boolean;
