@@ -95,18 +95,20 @@ export async function POST(request: NextRequest) {
     if (!vestiging || !type) return NextResponse.json({ error: "Vestiging of categorie niet gevonden." }, { status: 404 });
 
     const product = await prisma.$transaction(async (tx) => {
-      let opgeslagen;
+      let opgeslagenId: string;
       if (productId) {
-        opgeslagen = await tx.product.update({
+        await tx.product.update({
           where: { id: productId },
           data: { naam, productTypeId: type.id, bestelEenheid: `${bak} liter`, voorraadEenheid: "liter" },
         });
+        opgeslagenId = productId;
       } else {
         const base = `${codeVan(type.naam)}_${codeVan(naam)}`;
         const code = `HANDMATIG_${base}_${Date.now().toString(36).toUpperCase()}`;
-        opgeslagen = await tx.product.create({
+        const opgeslagen = await tx.product.create({
           data: { code, naam, productTypeId: type.id, actief: true, volgorde: 9999, bestelEenheid: `${bak} liter`, voorraadEenheid: "liter" },
         });
+        opgeslagenId = opgeslagen.id;
         const alleVestigingen = await tx.vestiging.findMany({ where: { actief: true }, select: { id: true } });
         await tx.vestigingProduct.createMany({
           data: alleVestigingen.map((v) => ({ vestigingId: v.id, productId: opgeslagen.id, actief: true })),
@@ -116,24 +118,24 @@ export async function POST(request: NextRequest) {
       const key = `PRODUCTEN_SEIZOEN_${vestigingId}`;
       const huidige = await tx.instelling.findUnique({ where: { sleutel: key } });
       const map = parseInstellingen(huidige?.waarde);
-      map[opgeslagen.id] = seizoenen;
+      map[opgeslagenId] = seizoenen;
       await tx.instelling.upsert({
         where: { sleutel: key },
         create: { sleutel: key, waarde: JSON.stringify(map), categorie: "PRODUCTEN", omschrijving: "Seizoensinstellingen en minimumvoorraden per vestiging" },
         update: { waarde: JSON.stringify(map) },
       });
       const actiefInSeizoen = Object.values(seizoenen).some((s) => s.actief);
-      await tx.vestigingProduct.upsert({ where: { vestigingId_productId: { vestigingId, productId: opgeslagen.id } }, create: { vestigingId, productId: opgeslagen.id, actief: actiefInSeizoen }, update: { actief: actiefInSeizoen } });
+      await tx.vestigingProduct.upsert({ where: { vestigingId_productId: { vestigingId, productId: opgeslagenId } }, create: { vestigingId, productId: opgeslagenId, actief: actiefInSeizoen }, update: { actief: actiefInSeizoen } });
       const alleActieve = await tx.instelling.findMany({ where: { sleutel: { startsWith: "PRODUCTEN_SEIZOEN_" } }, select: { waarde: true } });
       const ergensActief = alleActieve.some((item) => {
-        const instellingen = parseInstellingen(item.waarde)[opgeslagen.id];
+        const instellingen = parseInstellingen(item.waarde)[opgeslagenId];
         return instellingen ? Object.values(instellingen).some((s) => s?.actief) : false;
       });
-      await tx.product.update({ where: { id: opgeslagen.id }, data: { actief: ergensActief || actiefInSeizoen } });
-      return opgeslagen;
+      await tx.product.update({ where: { id: opgeslagenId }, data: { actief: ergensActief || actiefInSeizoen } });
+      return opgeslagenId;
     });
-    await prisma.auditLog.create({ data: { systeemGebruikerId: user.id, module: "PRODUCTEN", actie: productId ? "PRODUCT_GEWIJZIGD" : "PRODUCT_AANGEMAAKT", recordId: product.id, details: { vestigingId, naam, categorie: type.naam, bakInhoud: bak } } });
-    return NextResponse.json({ success: true, productId: product.id });
+    await prisma.auditLog.create({ data: { systeemGebruikerId: user.id, module: "PRODUCTEN", actie: productId ? "PRODUCT_GEWIJZIGD" : "PRODUCT_AANGEMAAKT", recordId: product, details: { vestigingId, naam, categorie: type.naam, bakInhoud: bak } } });
+    return NextResponse.json({ success: true, productId: product });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Product opslaan mislukt." }, { status: 500 });
   }
