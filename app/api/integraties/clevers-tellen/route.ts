@@ -103,22 +103,23 @@ export async function GET(request: Request) {
   try { seizoensMap = instelling?.waarde ? JSON.parse(instelling.waarde) : {}; } catch { seizoensMap = {}; }
   const producten = await prisma.vestigingProduct.findMany({
     where: { vestigingId: vestiging.id, actief: true, product: { actief: true } },
-    select: { product: { select: { naam: true, bestelEenheid: true, voorraadEenheid: true, productType: { select: { naam: true } } } }, minimumVoorraad: true },
+    select: {
+      product: { select: { id: true, naam: true, bestelEenheid: true, voorraadEenheid: true, productType: { select: { naam: true } } } },
+      minimumVoorraad: true,
+    },
     orderBy: { product: { naam: "asc" } },
   });
   const actieveProducten = producten.flatMap((regel) => {
-    const seizoensRegel = seizoensMap[regel.product.naam] ?? null;
-    const instellingProduct = Object.entries(seizoensMap).find(([id]) => id) ;
-    void instellingProduct;
-    const productId = Object.keys(seizoensMap).find((id) => seizoensMap[id]?.[seizoen] && seizoensMap[id]?.[seizoen]?.minimumVoorraad !== undefined);
-    void productId;
+    const seizoensRegel = seizoensMap[regel.product.id]?.[seizoen];
+    if (seizoensRegel?.actief === false) return [];
+    const inhoud = (regel.product.bestelEenheid ?? "").match(/[0-9]+(?:[.,][0-9]+)?/)?.[0] ?? "0";
     return [{
       naam: regel.product.naam,
       categorie: regel.product.productType.naam,
-      bakInhoud: Number((regel.product.bestelEenheid ?? "").match(/[0-9]+(?:[.,][0-9]+)?/)?.[0]?.replace(",", ".") ?? 0),
+      bakInhoud: Number(inhoud.replace(",", ".")),
       seizoen,
       actief: true,
-      minimumVoorraad: regel.minimumVoorraad === null ? 1 : Number(regel.minimumVoorraad),
+      minimumVoorraad: seizoensRegel?.minimumVoorraad ?? (regel.minimumVoorraad === null ? 1 : Number(regel.minimumVoorraad)),
     }];
   });
   return NextResponse.json({
