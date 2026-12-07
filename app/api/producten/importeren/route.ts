@@ -40,7 +40,6 @@ export async function POST() {
         update: {
           naam: regel.product,
           productTypeId: productType.id,
-          actief: true,
           volgorde: index + 1,
           bestelEenheid: `${regel.hoeveelheid} ${regel.eenheid}`,
           voorraadEenheid: regel.eenheid,
