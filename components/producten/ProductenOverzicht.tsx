@@ -109,7 +109,7 @@ export default function ProductenOverzicht({
 
   return <div className="space-y-5">
     <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-      <div><p className="text-sm text-slate-500">Centrale productcatalogus</p><h1 className="text-2xl font-bold text-slate-900">Producten</h1><p className="mt-1 text-sm text-slate-500">Beheer smaken, categorieën, bakinhoud en seizoensminima. Deze gegevens worden gedeeld met de Clevers tel-app.</p></div>
+      <div><p className="text-sm text-slate-500">Centrale productcatalogus</p><h1 className="text-2xl font-bold text-slate-900">Producten</h1><p className="mt-1 text-sm text-slate-500">Beheer smaken, categorieën, bakinhoud en seizoensminima. Minimumvoorraad is uitsluitend reservevoorraad in de vriescel; vitrinevoorraad telt niet mee. De productgegevens worden gedeeld met de Clevers tel-app.</p></div>
       <div className="flex flex-wrap gap-2">
         {magSynchroniseren && <button onClick={synchroniseerCatalogus} disabled={Boolean(opslaan)} className="inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-sm font-medium disabled:opacity-50"><RefreshCw size={15}/>Catalogus importeren</button>}
         <button onClick={() => setNieuwOpen(true)} className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white"><Plus size={16}/>Nieuwe smaak</button>
@@ -173,7 +173,7 @@ function FragmentProduct({ product, isOpen, basis, categorieen, busy, onToggle, 
         <td className="px-3 py-2"><input type="number" min="0.1" max="100" step="0.1" value={basis.bakInhoud} onChange={(e) => onBasis({ bakInhoud: Number(e.target.value) })} className="w-24 rounded-md border px-2 py-1.5"/> L</td>
         <td className="px-3 py-2"><button type="button" role="switch" aria-checked={product.seizoenen[id].actief} onClick={() => onSeason(id, { actief: !product.seizoenen[id].actief })} className={`relative h-6 w-11 rounded-full transition ${product.seizoenen[id].actief ? "bg-emerald-600" : "bg-slate-300"}`}><span className={`absolute top-1 h-4 w-4 rounded-full bg-white transition ${product.seizoenen[id].actief ? "left-6" : "left-1"}`}/></button><span className="ml-2 text-xs text-slate-500">{product.seizoenen[id].actief ? "Aan" : "Uit"}</span></td>
         <td className="px-3 py-2"><input type="number" min="0" max="500" step="1" value={product.seizoenen[id].minimumVoorraad} onChange={(e) => onSeason(id, { minimumVoorraad: Math.max(0, Math.min(500, Math.floor(Number(e.target.value) || 0))) })} className="w-24 rounded-md border px-2 py-1.5 text-right"/></td>
-        <td className="px-3 py-2 text-slate-400">Wordt berekend</td>
+        <td className="px-3 py-2 text-slate-400">Nog niet berekend</td>
         <td className="px-3 py-2">{id === "naseizoen" && <button onClick={onSave} disabled={busy} className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"><Save size={13}/>{busy ? "…" : "Opslaan"}</button>}</td>
       </tr>)}
       <tr><td colSpan={7} className="bg-white px-3 py-2 text-xs text-slate-500">Productnaam aanpassen: <input value={basis.naam} onChange={(e) => onBasis({ naam: e.target.value })} className="ml-2 w-56 rounded-md border px-2 py-1"/> <span className="ml-2">Wijzigingen worden opgeslagen met de knop op de naseizoenregel.</span></td></tr>
