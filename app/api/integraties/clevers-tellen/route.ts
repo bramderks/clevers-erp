@@ -101,25 +101,28 @@ export async function GET(request: Request) {
   const instelling = await prisma.instelling.findUnique({ where: { sleutel: `PRODUCTEN_SEIZOEN_${vestiging.id}` }, select: { waarde: true } });
   let seizoensMap: Record<string, Record<string, { actief?: boolean; minimumVoorraad?: number }>> = {};
   try { seizoensMap = instelling?.waarde ? JSON.parse(instelling.waarde) : {}; } catch { seizoensMap = {}; }
-  const producten = await prisma.vestigingProduct.findMany({
-    where: { vestigingId: vestiging.id },
+  const producten = await prisma.product.findMany({
     select: {
-      product: { select: { id: true, naam: true, actief: true, bestelEenheid: true, voorraadEenheid: true, productType: { select: { naam: true } } } },
-      minimumVoorraad: true,
+      id: true,
+      naam: true,
       actief: true,
+      bestelEenheid: true,
+      productType: { select: { naam: true } },
+      vestigingen: { where: { vestigingId: vestiging.id }, select: { actief: true, minimumVoorraad: true } },
     },
-    orderBy: { product: { naam: "asc" } },
+    orderBy: { naam: "asc" },
   });
-  const catalogus = producten.map((regel) => {
-    const seizoensRegel = seizoensMap[regel.product.id]?.[seizoen];
-    const inhoud = (regel.product.bestelEenheid ?? "").match(/[0-9]+(?:[.,][0-9]+)?/)?.[0] ?? "0";
+  const catalogus = producten.map((product) => {
+    const relatie = product.vestigingen[0];
+    const seizoensRegel = seizoensMap[product.id]?.[seizoen];
+    const inhoud = (product.bestelEenheid ?? "").match(/[0-9]+(?:[.,][0-9]+)?/)?.[0] ?? "0";
     return {
-      naam: regel.product.naam,
-      categorie: regel.product.productType.naam,
+      naam: product.naam,
+      categorie: product.productType.naam,
       bakInhoud: Number(inhoud.replace(",", ".")),
       seizoen,
-      actief: regel.actief && regel.product.actief && (seizoensRegel?.actief ?? true),
-      minimumVoorraad: seizoensRegel?.minimumVoorraad ?? (regel.minimumVoorraad === null ? 1 : Number(regel.minimumVoorraad)),
+      actief: product.actief && (relatie?.actief ?? true) && (seizoensRegel?.actief ?? true),
+      minimumVoorraad: seizoensRegel?.minimumVoorraad ?? (relatie?.minimumVoorraad == null ? 1 : Number(relatie.minimumVoorraad)),
     };
   });
   return NextResponse.json({
