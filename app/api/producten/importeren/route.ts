@@ -35,7 +35,7 @@ export async function POST() {
         create: { code: categorieCode, naam: regel.categorie, volgorde: categorieVolgorde.get(regel.categorie) ?? 999, actief: true },
       });
 
-      await tx.product.upsert({
+      const product = await tx.product.upsert({
         where: { code: productCode },
         update: {
           naam: regel.product,
@@ -53,6 +53,11 @@ export async function POST() {
           bestelEenheid: `${regel.hoeveelheid} ${regel.eenheid}`,
           voorraadEenheid: regel.eenheid,
         },
+      });
+      const vestigingen = await tx.vestiging.findMany({ where: { actief: true }, select: { id: true } });
+      await tx.vestigingProduct.createMany({
+        data: vestigingen.map((vestiging) => ({ vestigingId: vestiging.id, productId: product.id, actief: true })),
+        skipDuplicates: true,
       });
     }
   });
