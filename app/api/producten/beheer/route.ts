@@ -123,7 +123,7 @@ export async function POST(request: NextRequest) {
         update: { waarde: JSON.stringify(map) },
       });
       const actiefInSeizoen = Object.values(seizoenen).some((s) => s.actief);
-      await tx.vestigingProduct.updateMany({ where: { vestigingId, productId: opgeslagen.id }, data: { actief: actiefInSeizoen } });
+      await tx.vestigingProduct.upsert({ where: { vestigingId_productId: { vestigingId, productId: opgeslagen.id } }, create: { vestigingId, productId: opgeslagen.id, actief: actiefInSeizoen }, update: { actief: actiefInSeizoen } });
       const alleActieve = await tx.instelling.findMany({ where: { sleutel: { startsWith: "PRODUCTEN_SEIZOEN_" } }, select: { waarde: true } });
       const ergensActief = alleActieve.some((item) => {
         const instellingen = parseInstellingen(item.waarde)[opgeslagen.id];
