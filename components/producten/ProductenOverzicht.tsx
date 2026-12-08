@@ -149,7 +149,7 @@ export default function ProductenOverzicht({
         const items = zichtbaar.filter((p) => p.categorie === groep);
         const openGroep = open[`groep-${groep}`] ?? true;
         return <section key={groep} className="overflow-hidden rounded-xl border bg-white">
-          <button onClick={() => setOpen((v) => ({ ...v, [`groep-${groep}"]: !openGroep }))} className="flex w-full items-center justify-between bg-slate-100 px-4 py-3 text-left font-semibold text-slate-900">
+          <button onClick={() => setOpen((v) => ({ ...v, [`groep-${groep}`]: !openGroep }))} className="flex w-full items-center justify-between bg-slate-100 px-4 py-3 text-left font-semibold text-slate-900">
             <span className="inline-flex items-center gap-2">{openGroep ? <ChevronDown size={17}/> : <ChevronRight size={17}/>} {groep}</span><span className="text-xs font-normal text-slate-500">{items.length} artikelen</span>
           </button>
           {openGroep && <div className="overflow-x-auto"><table className="w-full min-w-[980px] text-sm">
