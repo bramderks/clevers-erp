@@ -82,14 +82,54 @@ export async function POST(request: NextRequest) {
   if (!(await hasPermission("producten.update"))) return NextResponse.json({ error: "Geen rechten om producten te wijzigen." }, { status: 403 });
   try {
     const body = await request.json();
+    const vestigingId = String(body.vestigingId ?? "");
+    const productId = typeof body.productId === "string" ? body.productId : null;
+
+    // Werk één seizoensregel bij zonder de overige seizoenen te overschrijven.
+    if (productId && SEIZOENEN.includes(body.seizoen) && body.regel) {
+      const seizoen = body.seizoen as Seizoen;
+      const regel = body.regel as SeizoenInstelling;
+      if (typeof regel.actief !== "boolean" || !Number.isInteger(regel.minimumVoorraad) || regel.minimumVoorraad < 0 || regel.minimumVoorraad > 500) {
+        return NextResponse.json({ error: "Ongeldige seizoensinstelling." }, { status: 400 });
+      }
+      const vestiging = await prisma.vestiging.findUnique({ where: { id: vestigingId }, select: { id: true } });
+      if (!vestiging) return NextResponse.json({ error: "Vestiging niet gevonden." }, { status: 404 });
+      await prisma.$transaction(async (tx) => {
+        const key = `PRODUCTEN_SEIZOEN_${vestigingId}`;
+        const huidige = await tx.instelling.findUnique({ where: { sleutel: key } });
+        const map = parseInstellingen(huidige?.waarde);
+        const bestaande = map[productId] ?? standaardSeizoenen();
+        map[productId] = { ...bestaande, [seizoen]: regel };
+        await tx.instelling.upsert({
+          where: { sleutel: key },
+          create: { sleutel: key, waarde: JSON.stringify(map), categorie: "PRODUCTEN", omschrijving: "Seizoensinstellingen en minimumvoorraden per vestiging" },
+          update: { waarde: JSON.stringify(map) },
+        });
+        const actief = Object.values(map[productId]).some((s) => s?.actief);
+        await tx.vestigingProduct.upsert({
+          where: { vestigingId_productId: { vestigingId, productId } },
+          create: { vestigingId, productId, actief },
+          update: { actief },
+        });
+      });
+      await prisma.auditLog.create({ data: { systeemGebruikerId: user.id, module: "PRODUCTEN", actie: "PRODUCT_SEIZOEN_GEWIJZIGD", recordId: productId, details: { vestigingId, seizoen, regel } } });
+      return NextResponse.json({ success: true, productId, seizoen });
+    }
+
     const naam = hoofdletter(String(body.naam ?? ""));
     const categorieId = String(body.categorieId ?? "");
-    const vestigingId = String(body.vestigingId ?? "");
     const bak = Number(body.bakInhoud);
-    const productId = typeof body.productId === "string" ? body.productId : null;
     const seizoenen = body.seizoenen as Record<Seizoen, SeizoenInstelling>;
     if (!naam || !categorieId || !vestigingId || !Number.isFinite(bak) || bak <= 0 || bak > 100) {
       return NextResponse.json({ error: "Vul een productnaam, categorie, vestiging en geldige bakinhoud in." }, { status: 400 });
+    }
+    if (body.basisOnly === true && productId) {
+      const vestiging = await prisma.vestiging.findUnique({ where: { id: vestigingId }, select: { id: true } });
+      const type = await prisma.productType.findUnique({ where: { id: categorieId }, select: { id: true, naam: true } });
+      if (!vestiging || !type) return NextResponse.json({ error: "Vestiging of categorie niet gevonden." }, { status: 404 });
+      await prisma.product.update({ where: { id: productId }, data: { naam, productTypeId: type.id, bestelEenheid: `${bak} liter`, voorraadEenheid: "liter" } });
+      await prisma.auditLog.create({ data: { systeemGebruikerId: user.id, module: "PRODUCTEN", actie: "PRODUCT_GEWIJZIGD", recordId: productId, details: { vestigingId, naam, categorie: type.naam, bakInhoud: bak } } });
+      return NextResponse.json({ success: true, productId });
     }
     for (const seizoen of SEIZOENEN) {
       const regel = seizoenen?.[seizoen];
