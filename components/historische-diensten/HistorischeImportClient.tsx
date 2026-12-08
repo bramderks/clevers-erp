@@ -62,7 +62,7 @@ export default function HistorischeImportClient({ vestigingen }: { vestigingen: 
     <div className="space-y-6">
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <h2 className="text-lg font-semibold text-slate-900">1. CSV-bestand en vestiging</h2>
-        <p className="mt-2 text-sm text-slate-600">Importeert uitsluitend week 9 t/m 34 van 2026. De eerdere testimport (week 35 en 31 augustus) en alle diensten vanaf 1 september blijven buiten deze import.</p>
+        <p className="mt-2 text-sm text-slate-600">Importeert de historische diensten uit week 9 t/m 49 van 2026. De goedgekeurde bronuren en historische uurlonen worden vastgelegd; bestaande diensten worden niet dubbel geïmporteerd.</p>
         <div className="mt-4 grid gap-4 md:grid-cols-2">
           <label className="block text-sm font-medium text-slate-700">
             Vestiging
@@ -71,7 +71,7 @@ export default function HistorischeImportClient({ vestigingen }: { vestigingen: 
             </select>
           </label>
           <label className="block text-sm font-medium text-slate-700">
-            Nijmegen-rooster (.csv)
+            Historisch rooster (.csv)
             <input type="file" accept=".csv,text/csv" onChange={(event) => { setBestand(event.target.files?.[0] ?? null); setPreview(null); setBevestigVerschillen(false); }} className="mt-1 block w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
           </label>
         </div>
