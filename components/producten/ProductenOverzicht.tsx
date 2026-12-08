@@ -195,14 +195,16 @@ function FragmentProduct({ product, isOpen, basis, categorieen, busy, onToggle, 
     <>
       <tr className="bg-slate-50/70">
         <td colSpan={7} className="px-3 py-3">
+          <div className="flex items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
           <button onClick={onToggle} className="inline-flex items-center gap-2 text-left font-semibold text-slate-900">
             {isOpen ? <ChevronDown size={17} /> : <ChevronRight size={17} />}
             <span>{basis.naam}</span>
           </button>
-          <button onClick={onDelete} disabled={busy} title="Artikel verwijderen" className="ml-3 rounded-md p-1 text-red-600 hover:bg-red-50 disabled:opacity-40">
-            <Trash2 size={15} />
-          </button>
-          <span className="ml-3 text-xs text-slate-500">{Object.values(product.seizoenen).filter((s) => s.actief).length} van 3 seizoenen actief</span>
+          <span className="text-xs text-slate-500">{Object.values(product.seizoenen).filter((s) => s.actief).length} van 3 seizoenen actief</span>
+          </div>
+          <button onClick={onDelete} disabled={busy} title="Artikel verwijderen" aria-label={`${basis.naam} verwijderen`} className="inline-flex shrink-0 items-center justify-center rounded-lg p-2 text-slate-400 transition hover:bg-red-50 hover:text-red-600 disabled:opacity-40"><Trash2 size={16}/></button>
+          </div>
         </td>
       </tr>
       {isOpen && (
@@ -234,7 +236,7 @@ function FragmentProduct({ product, isOpen, basis, categorieen, busy, onToggle, 
                 </td>
                 <td className="px-3 py-2 text-slate-400">Nog niet berekend</td>
                 <td className="px-3 py-2">
-                  {id === "naseizoen" && <button onClick={onSave} disabled={busy} className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"><Save size={13} />{busy ? "…" : "Opslaan"}</button>}
+                  <button onClick={onSave} disabled={busy} className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"><Save size={13} />{busy ? "…" : "Opslaan"}</button>
                 </td>
               </tr>
             );
@@ -242,7 +244,7 @@ function FragmentProduct({ product, isOpen, basis, categorieen, busy, onToggle, 
           <tr>
             <td colSpan={7} className="bg-white px-3 py-2 text-xs text-slate-500">
               Artikelnaam aanpassen: <input value={basis.naam} onChange={(e) => onBasis({ naam: e.target.value })} className="ml-2 w-56 rounded-md border px-2 py-1" />
-              <span className="ml-2">Wijzigingen worden opgeslagen met de knop op de naseizoenregel.</span>
+              <span className="ml-2">Wijzigingen worden opgeslagen met de knop op een seizoensregel.</span>
             </td>
           </tr>
         </>
