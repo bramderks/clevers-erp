@@ -55,7 +55,7 @@ export default function HistorischeImportClient({ vestigingen }: { vestigingen: 
     } finally { setLaden(false); }
   }
 
-  const ontbrekendeMedewerkers = Array.from(new Map((preview?.regels ?? []).filter((regel) => !regel.medewerkerId && !regel.isEigenaar).map((regel) => [regel.medewerkerNaam, regel.medewerkerNaam])).values());
+  const ontbrekendeMedewerkers = Array.from(new Map((preview?.regels ?? []).filter((regel) => !regel.medewerkerId && !regel.isEigenaar && regel.uurloon == null).map((regel) => [regel.medewerkerNaam, regel.medewerkerNaam])).values());
   const alleHistorischeUurlonenIngevuld = ontbrekendeMedewerkers.every((naam) => historischeUurlonen[naam]?.trim() !== "" && Number.isFinite(Number(historischeUurlonen[naam])) && Number(historischeUurlonen[naam]) >= 0);
 
   return (
