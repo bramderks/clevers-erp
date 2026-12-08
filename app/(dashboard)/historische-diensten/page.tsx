@@ -12,7 +12,7 @@ export default async function HistorischeDienstenPage() {
   const vestigingen = await prisma.vestiging.findMany({
     where: {
       actief: true,
-      naam: { contains: "Nijmegen", mode: "insensitive" },
+      OR: [{ naam: { contains: "Nijmegen", mode: "insensitive" } }, { naam: { contains: "Roermond", mode: "insensitive" } }],
       organisatie: { actief: true },
     },
     select: { id: true, naam: true, organisatieId: true },
@@ -41,7 +41,7 @@ export default async function HistorischeDienstenPage() {
   return (
     <main className="mx-auto max-w-7xl space-y-8">
       <div>
-        <p className="text-sm font-semibold uppercase tracking-wide text-indigo-600">Beheer · Nijmegen</p>
+        <p className="text-sm font-semibold uppercase tracking-wide text-indigo-600">Beheer · Nijmegen en Roermond</p>
         <h1 className="mt-1 text-2xl font-bold text-slate-900">Historische diensten</h1>
         <p className="mt-2 max-w-3xl text-sm text-slate-600">
           Historische roosters worden als afzonderlijke, afgesloten registraties bewaard. Ze veranderen geen
