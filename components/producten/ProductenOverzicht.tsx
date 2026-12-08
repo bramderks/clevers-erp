@@ -147,7 +147,7 @@ export default function ProductenOverzicht({
     {laden ? <div className="rounded-xl border bg-white p-10 text-center text-sm text-slate-500">Producten laden…</div> : <div className="space-y-3">
       {(["IJs", "Speciaal ijs", "Slagroom", "Softijs", "Drooggoed"] as const).map((groep) => {
         const items = zichtbaar.filter((p) => p.categorie === groep);
-        const openGroep = open[`groep-${groep}"] ?? true;
+        const openGroep = open[`groep-${groep}`] ?? true;
         return <section key={groep} className="overflow-hidden rounded-xl border bg-white">
           <button onClick={() => setOpen((v) => ({ ...v, [`groep-${groep}"]: !openGroep }))} className="flex w-full items-center justify-between bg-slate-100 px-4 py-3 text-left font-semibold text-slate-900">
             <span className="inline-flex items-center gap-2">{openGroep ? <ChevronDown size={17}/> : <ChevronRight size={17}/>} {groep}</span><span className="text-xs font-normal text-slate-500">{items.length} artikelen</span>
