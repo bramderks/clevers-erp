@@ -180,23 +180,73 @@ export default function ProductenOverzicht({
 
 
 function FragmentProduct({ product, isOpen, basis, categorieen, busy, onToggle, onBasis, onSeason, onSave, onDelete }: {
-  product: Product; isOpen: boolean; basis: { naam: string; categorieId: string; bakInhoud: number }; categorieen: Categorie[]; busy: boolean;
-  onToggle: () => void; onBasis: (patch: Partial<{ naam: string; categorieId: string; bakInhoud: number }>) => void;
-  onSeason: (season: Seizoen, patch: Partial<SeizoenRegel>) => void; onSave: () => void; onDelete: () => void;
+  product: Product;
+  isOpen: boolean;
+  basis: { naam: string; categorieId: string; bakInhoud: number };
+  categorieen: Categorie[];
+  busy: boolean;
+  onToggle: () => void;
+  onBasis: (patch: Partial<{ naam: string; categorieId: string; bakInhoud: number }>) => void;
+  onSeason: (season: Seizoen, patch: Partial<SeizoenRegel>) => void;
+  onSave: () => void;
+  onDelete: () => void;
 }) {
-  return <>
-    <tr className="bg-slate-50/70"><td colSpan={7} className="px-3 py-3"><button onClick={onToggle} className="inline-flex items-center gap-2 text-left font-semibold text-slate-900">{isOpen ? <ChevronDown size={17}/> : <ChevronRight size={17}/>}<span>{basis.naam}</span></button><button onClick={onDelete} disabled={busy} title="Artikel verwijderen" className="ml-3 rounded-md p-1 text-red-600 hover:bg-red-50 disabled:opacity-40"><Trash2 size={15}/></button><span className="ml-3 text-xs text-slate-500">{Object.values(product.seizoenen).filter((s) => s.actief).length} van 3 seizoenen actief</span></td></tr>
-    {isOpen && <>
-      {seizoenen.map(({ id, label }) => <tr key={id} className="hover:bg-slate-50">
-        <td className="whitespace-nowrap px-3 py-2.5 pl-9 font-medium text-slate-700">{label}</td>
-        <td className="px-3 py-2"><select value={basis.categorieId} onChange={(e) => onBasis({ categorieId: e.target.value })} className="w-full min-w-36 rounded-md border bg-white px-2 py-1.5"><option value="">Categorie</option>{categorieen.map((c) => <option key={c.id} value={c.id}>{c.naam}</option>)}</select></td>
-        <td className="px-3 py-2"><input type="number" min="0.1" max="100" step="0.1" value={basis.bakInhoud} onChange={(e) => onBasis({ bakInhoud: Number(e.target.value) })} className="w-24 rounded-md border px-2 py-1.5"/> L</td>
-        <td className="px-3 py-2"><button type="button" role="switch" aria-checked={product.seizoenen[id].actief} onClick={() => onSeason(id, { actief: !product.seizoenen[id].actief })} className={`relative h-6 w-11 rounded-full transition ${product.seizoenen[id].actief ? "bg-emerald-600" : "bg-slate-300"}`}><span className={`absolute top-1 h-4 w-4 rounded-full bg-white transition ${product.seizoenen[id].actief ? "left-6" : "left-1"}`}/></button><span className="ml-2 text-xs text-slate-500">{product.seizoenen[id].actief ? "Aan" : "Uit"}</span></td>
-        <td className="px-3 py-2"><input type="number" min="0" max="500" step="1" value={product.seizoenen[id].minimumVoorraad} onChange={(e) => onSeason(id, { minimumVoorraad: Math.max(0, Math.min(500, Math.floor(Number(e.target.value) || 0))) })} className="w-24 rounded-md border px-2 py-1.5 text-right"/></td>
-        <td className="px-3 py-2 text-slate-400">Nog niet berekend</td>
-        <td className="px-3 py-2">{id === "naseizoen" && <button onClick={onSave} disabled={busy} className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"><Save size={13}/>{busy ? "…" : "Opslaan"}</button>}</td>
-      </tr>)}
-      <tr><td colSpan={7} className="bg-white px-3 py-2 text-xs text-slate-500">Productnaam aanpassen: <input value={basis.naam} onChange={(e) => onBasis({ naam: e.target.value })} className="ml-2 w-56 rounded-md border px-2 py-1"/> <span className="ml-2">Wijzigingen worden opgeslagen met de knop op de naseizoenregel.</span></td></tr>
-    </>}
-  </>;
+  return (
+    <>
+      <tr className="bg-slate-50/70">
+        <td colSpan={7} className="px-3 py-3">
+          <button onClick={onToggle} className="inline-flex items-center gap-2 text-left font-semibold text-slate-900">
+            {isOpen ? <ChevronDown size={17} /> : <ChevronRight size={17} />}
+            <span>{basis.naam}</span>
+          </button>
+          <button onClick={onDelete} disabled={busy} title="Artikel verwijderen" className="ml-3 rounded-md p-1 text-red-600 hover:bg-red-50 disabled:opacity-40">
+            <Trash2 size={15} />
+          </button>
+          <span className="ml-3 text-xs text-slate-500">{Object.values(product.seizoenen).filter((s) => s.actief).length} van 3 seizoenen actief</span>
+        </td>
+      </tr>
+      {isOpen && (
+        <>
+          {seizoenen.map(({ id, label }) => {
+            const actief = product.seizoenen[id].actief;
+            const schakelaarKlasse = actief ? "relative h-6 w-11 rounded-full bg-emerald-600 transition" : "relative h-6 w-11 rounded-full bg-slate-300 transition";
+            const schuifKlasse = actief ? "absolute left-6 top-1 h-4 w-4 rounded-full bg-white transition" : "absolute left-1 top-1 h-4 w-4 rounded-full bg-white transition";
+            return (
+              <tr key={id} className="hover:bg-slate-50">
+                <td className="whitespace-nowrap px-3 py-2.5 pl-9 font-medium text-slate-700">{label}</td>
+                <td className="px-3 py-2">
+                  <select value={basis.categorieId} onChange={(e) => onBasis({ categorieId: e.target.value })} className="w-full min-w-36 rounded-md border bg-white px-2 py-1.5">
+                    <option value="">Categorie</option>
+                    {categorieen.map((categorie) => <option key={categorie.id} value={categorie.id}>{categorie.naam}</option>)}
+                  </select>
+                </td>
+                <td className="px-3 py-2">
+                  <input type="number" min="0.1" max="100" step="0.1" value={basis.bakInhoud} onChange={(e) => onBasis({ bakInhoud: Number(e.target.value) })} className="w-24 rounded-md border px-2 py-1.5" /> L
+                </td>
+                <td className="px-3 py-2">
+                  <button type="button" role="switch" aria-checked={actief} onClick={() => onSeason(id, { actief: !actief })} className={schakelaarKlasse}>
+                    <span className={schuifKlasse} />
+                  </button>
+                  <span className="ml-2 text-xs text-slate-500">{actief ? "Aan" : "Uit"}</span>
+                </td>
+                <td className="px-3 py-2">
+                  <input type="number" min="0" max="500" step="1" value={product.seizoenen[id].minimumVoorraad} onChange={(e) => onSeason(id, { minimumVoorraad: Math.max(0, Math.min(500, Math.floor(Number(e.target.value) || 0))) })} className="w-24 rounded-md border px-2 py-1.5 text-right" />
+                </td>
+                <td className="px-3 py-2 text-slate-400">Nog niet berekend</td>
+                <td className="px-3 py-2">
+                  {id === "naseizoen" && <button onClick={onSave} disabled={busy} className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"><Save size={13} />{busy ? "…" : "Opslaan"}</button>}
+                </td>
+              </tr>
+            );
+          })}
+          <tr>
+            <td colSpan={7} className="bg-white px-3 py-2 text-xs text-slate-500">
+              Artikelnaam aanpassen: <input value={basis.naam} onChange={(e) => onBasis({ naam: e.target.value })} className="ml-2 w-56 rounded-md border px-2 py-1" />
+              <span className="ml-2">Wijzigingen worden opgeslagen met de knop op de naseizoenregel.</span>
+            </td>
+          </tr>
+        </>
+      )}
+    </>
+  );
 }
