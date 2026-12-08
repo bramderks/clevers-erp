@@ -278,8 +278,7 @@ export async function POST(request: Request) {
       body.opmerking?.trim(),
     ]
       .filter((waarde): waarde is string => Boolean(waarde))
-      .join("
-");
+      .join("\n");
 
     const telling = await prisma.voorraadTelling.create({
       data: {
