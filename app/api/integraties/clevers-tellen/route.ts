@@ -37,7 +37,15 @@ function isGeldigGetal(waarde: unknown): waarde is number {
   return typeof waarde === "number" && Number.isFinite(waarde) && waarde >= 0;
 }
 
-function hoofdgroep(naam: string): string {\n  if (naam === "Schepijs" || naam === "IJs") return "IJs";\n  if (naam === "Speciaal ijs") return "Speciaal ijs";\n  if (naam.toLocaleLowerCase("nl-NL").startsWith("slagroom")) return "Slagroom";\n  if (naam.toLocaleLowerCase("nl-NL").startsWith("softijs")) return "Softijs";\n  return "Drooggoed";\n}\n\nfunction normaliseerNaam(waarde: string): string {
+function hoofdgroep(naam: string): string {
+  if (naam === "Schepijs" || naam === "IJs") return "IJs";
+  if (naam === "Speciaal ijs") return "Speciaal ijs";
+  if (naam.toLocaleLowerCase("nl-NL").startsWith("slagroom")) return "Slagroom";
+  if (naam.toLocaleLowerCase("nl-NL").startsWith("softijs")) return "Softijs";
+  return "Drooggoed";
+}
+
+function normaliseerNaam(waarde: string): string {
   return waarde
     .trim()
     .normalize("NFD")
@@ -270,7 +278,8 @@ export async function POST(request: Request) {
       body.opmerking?.trim(),
     ]
       .filter((waarde): waarde is string => Boolean(waarde))
-      .join("\n");
+      .join("
+");
 
     const telling = await prisma.voorraadTelling.create({
       data: {
