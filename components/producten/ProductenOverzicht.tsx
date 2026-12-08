@@ -92,8 +92,8 @@ export default function ProductenOverzicht({
     try {
       const response = await fetch("/api/producten/beheer", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...nieuw, vestigingId, seizoenen: leegSeizoenen() }) });
       const json = await response.json();
-      if (!response.ok) throw new Error(json.error ?? "Nieuwe smaak kon niet worden toegevoegd.");
-      setNieuwOpen(false); setNieuw({ naam: "", categorieId: "", bakInhoud: 5 }); setMelding("Nieuwe smaak toegevoegd."); await laad(vestigingId);
+      if (!response.ok) throw new Error(json.error ?? "Artikel kon niet worden toegevoegd.");
+      setNieuwOpen(false); setNieuw({ naam: "", categorieId: "", bakInhoud: 5 }); setMelding("Nieuw artikel toegevoegd."); await laad(vestigingId);
     } catch (e) { setFout(e instanceof Error ? e.message : "Toevoegen mislukt."); }
     finally { setOpslaan(null); }
   }
@@ -124,7 +124,7 @@ export default function ProductenOverzicht({
       <div><p className="text-sm text-slate-500">Centrale productcatalogus</p><h1 className="text-2xl font-bold text-slate-900">Producten</h1><p className="mt-1 text-sm text-slate-500">Beheer smaken, categorieën, bakinhoud en seizoensminima. Minimumvoorraad is uitsluitend reservevoorraad in de vriescel; vitrinevoorraad telt niet mee. De productgegevens worden gedeeld met de Clevers tel-app.</p></div>
       <div className="flex flex-wrap gap-2">
         {magSynchroniseren && <button onClick={synchroniseerCatalogus} disabled={Boolean(opslaan)} className="inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-sm font-medium disabled:opacity-50"><RefreshCw size={15}/>Catalogus importeren</button>}
-        <button onClick={() => setNieuwOpen(true)} className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white"><Plus size={16}/>Nieuwe smaak</button>
+        <button onClick={() => setNieuwOpen(true)} className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white"><Plus size={16}/>Nieuw artikel</button>
       </div>
     </div>
 
@@ -137,7 +137,7 @@ export default function ProductenOverzicht({
         <select value={vestigingId} onChange={(e) => { setVestigingId(e.target.value); void laad(e.target.value); }} className="ml-2 rounded-lg border bg-white px-3 py-2">{(data?.vestigingen ?? []).map((v) => <option key={v.id} value={v.id}>{v.naam}</option>)}</select>
       </label>
       <div className="flex flex-wrap items-center gap-3">
-        <label className="relative"><Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/><input value={zoekterm} onChange={(e) => setZoekterm(e.target.value)} placeholder="Zoek smaak…" className="rounded-lg border py-2 pl-9 pr-3 text-sm"/></label>
+        <label className="relative"><Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/><input value={zoekterm} onChange={(e) => setZoekterm(e.target.value)} placeholder="Zoek artikel…" className="rounded-lg border py-2 pl-9 pr-3 text-sm"/></label>
         <label className="flex items-center gap-2 text-sm text-slate-600"><input type="checkbox" checked={toonInactief} onChange={(e) => setToonInactief(e.target.checked)}/>Toon inactief</label>
         <button onClick={() => setOpen(Object.fromEntries([...zichtbaar.map((p) => [p.id, true] as const), ...["IJs", "Speciaal ijs", "Slagroom", "Softijs", "Drooggoed"].map((g) => [`groep-${g}`, true] as const)]))} className="text-sm font-medium text-slate-700 underline">Alles uitklappen</button>
         <button onClick={() => setOpen(Object.fromEntries(["IJs", "Speciaal ijs", "Slagroom", "Softijs", "Drooggoed"].map((g) => [`groep-${g}`, false])))} className="text-sm font-medium text-slate-700 underline">Alles inklappen</button>
@@ -166,9 +166,9 @@ export default function ProductenOverzicht({
     </div>}
 
     {nieuwOpen && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4"><div className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-xl">
-      <div className="flex items-center justify-between"><h2 className="text-lg font-semibold">Nieuwe smaak toevoegen</h2><button onClick={() => setNieuwOpen(false)} aria-label="Sluiten"><X size={20}/></button></div>
+      <div className="flex items-center justify-between"><h2 className="text-lg font-semibold">Artikel toevoegen</h2><button onClick={() => setNieuwOpen(false)} aria-label="Sluiten"><X size={20}/></button></div>
       <div className="mt-4 grid gap-3">
-        <label className="text-sm text-slate-600">Productnaam<input autoFocus value={nieuw.naam} onChange={(e) => setNieuw({ ...nieuw, naam: e.target.value })} placeholder="Bijvoorbeeld Walnoot" className="mt-1 w-full rounded-lg border px-3 py-2"/></label>
+        <label className="text-sm text-slate-600">Artikelnaam<input autoFocus value={nieuw.naam} onChange={(e) => setNieuw({ ...nieuw, naam: e.target.value })} placeholder="Bijvoorbeeld Walnoot" className="mt-1 w-full rounded-lg border px-3 py-2"/></label>
         <label className="text-sm text-slate-600">Categorie<select value={nieuw.categorieId} onChange={(e) => setNieuw({ ...nieuw, categorieId: e.target.value })} className="mt-1 w-full rounded-lg border bg-white px-3 py-2"><option value="">Selecteer categorie</option>{(data?.categorieen ?? []).map((c) => <option key={c.id} value={c.id}>{c.naam}</option>)}</select></label>
         <label className="text-sm text-slate-600">Bakinhoud (liter)<input type="number" min="0.1" max="100" step="0.1" value={nieuw.bakInhoud} onChange={(e) => setNieuw({ ...nieuw, bakInhoud: Number(e.target.value) })} className="mt-1 w-full rounded-lg border px-3 py-2"/></label>
         <p className="text-xs text-slate-500">De nieuwe smaak krijgt drie seizoensregels, standaard actief met minimaal 1 reservebak per seizoen. Je kunt dit direct aanpassen.</p>
