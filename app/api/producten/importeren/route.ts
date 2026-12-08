@@ -33,7 +33,7 @@ export async function POST() {
   const categorieen = ["IJs", "Speciaal ijs", "Slagroom", "Softijs", "Drooggoed"];
   const categorieVolgorde = new Map(categorieen.map((categorie, index) => [categorie, (index + 1) * 10]));
 
-  await prisma.$transaction(async (tx) => {\n    await tx.productType.updateMany({ where: { actief: true, code: { notIn: categorieen.map((naam) => `CAT_${codeVan(naam)}`) } }, data: { actief: false } });
+  await prisma.$transaction(async (tx) => {\n    const bestaandeTypes = await tx.productType.findMany({ select: { id: true, naam: true, code: true } });\n    for (const bestaandType of bestaandeTypes) {\n      const groep = hoofdgroep(bestaandType.naam);\n      const canoniek = await tx.productType.upsert({\n        where: { code: `CAT_${codeVan(groep)}` },\n        update: { naam: groep, actief: true },\n        create: { code: `CAT_${codeVan(groep)}`, naam: groep, volgorde: categorieVolgorde.get(groep) ?? 999, actief: true },\n      });\n      if (bestaandType.id !== canoniek.id) await tx.product.updateMany({ where: { productTypeId: bestaandType.id }, data: { productTypeId: canoniek.id } });\n      if (bestaandType.id !== canoniek.id) await tx.productType.update({ where: { id: bestaandType.id }, data: { actief: false } });\n    }
     for (const [index, regel] of PRODUCT_CATALOGUS.entries()) {
       const groep = hoofdgroep(regel.categorie);\n      const categorieCode = `CAT_${codeVan(groep)}`;
       const productCode = `NIJ26_${codeVan(regel.categorie)}_${codeVan(regel.product)}`;
