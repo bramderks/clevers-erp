@@ -34,6 +34,7 @@ export default function ProductenOverzicht({
   isBronweergave?: boolean;
 }) {
   const [data, setData] = useState<Data | null>(null);
+  const [bronNietOpgeslagen, setBronNietOpgeslagen] = useState(isBronweergave);
   const [vestigingId, setVestigingId] = useState("");
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [zoekterm, setZoekterm] = useState("");
@@ -102,7 +103,7 @@ export default function ProductenOverzicht({
       const response = await fetch("/api/producten/importeren", { method: "POST" });
       const json = await response.json();
       if (!response.ok) throw new Error(json.error ?? "Catalogus kon niet worden gesynchroniseerd.");
-      setMelding(`Catalogus bijgewerkt: ${json.aantal} producten.`); await laad(vestigingId);
+      setBronNietOpgeslagen(false); setMelding(`Catalogus bijgewerkt: ${json.aantal} producten.`); await laad(vestigingId);
     } catch (e) { setFout(e instanceof Error ? e.message : "Synchroniseren mislukt."); }
     finally { setOpslaan(null); }
   }
@@ -116,7 +117,7 @@ export default function ProductenOverzicht({
       </div>
     </div>
 
-    {isBronweergave && <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">De broncatalogus is nog niet opgeslagen. Gebruik Catalogus importeren om bestaande producten in de database te zetten.</p>}
+    {bronNietOpgeslagen && <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">De broncatalogus is nog niet opgeslagen. Gebruik Catalogus importeren om bestaande producten in de database te zetten.</p>}
     {melding && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{melding}</p>}
     {fout && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{fout}</p>}
 
