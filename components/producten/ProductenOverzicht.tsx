@@ -75,14 +75,25 @@ export default function ProductenOverzicht({
   function wijzigProduct(productId: string, patch: Partial<{ naam: string; categorieId: string; bakInhoud: number }>) {
     setBewerken((current) => ({ ...current, [productId]: { ...current[productId], ...patch } }));
   }
-  async function bewaar(product: Product) {
-    const basis = bewerken[product.id];
-    setOpslaan(product.id); setMelding(""); setFout("");
+  async function bewaarSeizoen(product: Product, seizoen: Seizoen) {
+    const sleutel = product.id + "-" + seizoen;
+    setOpslaan(sleutel); setMelding(""); setFout("");
     try {
-      const response = await fetch("/api/producten/beheer", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ productId: product.id, vestigingId, ...basis, seizoenen: product.seizoenen }) });
+      const response = await fetch("/api/producten/beheer", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ productId: product.id, vestigingId, seizoen, regel: product.seizoenen[seizoen] }) });
       const json = await response.json();
-      if (!response.ok) throw new Error(json.error ?? "Product kon niet worden opgeslagen.");
-      setMelding(`${basis.naam} opgeslagen.`); await laad(vestigingId);
+      if (!response.ok) throw new Error(json.error ?? "Seizoensregel kon niet worden opgeslagen.");
+      setMelding(product.naam + " – " + (seizoenen.find((s) => s.id === seizoen)?.label ?? seizoen) + " opgeslagen."); await laad(vestigingId);
+    } catch (e) { setFout(e instanceof Error ? e.message : "Opslaan mislukt."); }
+    finally { setOpslaan(null); }
+  }
+  async function bewaarBasis(product: Product) {
+    const basis = bewerken[product.id];
+    setOpslaan(product.id + "-basis"); setMelding(""); setFout("");
+    try {
+      const response = await fetch("/api/producten/beheer", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ productId: product.id, vestigingId, ...basis, basisOnly: true }) });
+      const json = await response.json();
+      if (!response.ok) throw new Error(json.error ?? "Artikelgegevens konden niet worden opgeslagen.");
+      setMelding(basis.naam + " – artikelgegevens opgeslagen."); await laad(vestigingId);
     } catch (e) { setFout(e instanceof Error ? e.message : "Opslaan mislukt."); }
     finally { setOpslaan(null); }
   }
@@ -157,7 +168,7 @@ export default function ProductenOverzicht({
             <tbody className="divide-y divide-slate-100">
               {items.map((p) => {
                 const isOpen = Boolean(open[p.id]); const basis = bewerken[p.id] ?? { naam: p.naam, categorieId: p.categorieId, bakInhoud: p.bakInhoud };
-                return <FragmentProduct key={p.id} product={p} isOpen={isOpen} basis={basis} categorieen={data?.categorieen ?? []} busy={opslaan === p.id} onToggle={() => setOpen((v) => ({ ...v, [p.id]: !v[p.id] }))} onBasis={(patch) => wijzigProduct(p.id, patch)} onSeason={(season, patch) => wijzigSeizoen(p.id, season, patch)} onSave={() => void bewaar(p)} onDelete={() => void verwijderProduct(p)}/>;
+                return <FragmentProduct key={p.id} product={p} isOpen={isOpen} basis={basis} categorieen={data?.categorieen ?? []} busy={opslaan === p.id + "-basis"} onToggle={() => setOpen((v) => ({ ...v, [p.id]: !v[p.id] }))} onBasis={(patch) => wijzigProduct(p.id, patch)} onSeason={(season, patch) => wijzigSeizoen(p.id, season, patch)} onSaveBasis={() => void bewaarBasis(p)} onSaveSeason={(season) => void bewaarSeizoen(p, season)} saving={opslaan} onDelete={() => void verwijderProduct(p)}/>;
               })}
               {!items.length && <tr><td colSpan={7} className="px-4 py-5 text-center text-slate-400">Geen artikelen in deze hoofdgroep.</td></tr>}
             </tbody></table></div>}
@@ -179,16 +190,18 @@ export default function ProductenOverzicht({
 }
 
 
-function FragmentProduct({ product, isOpen, basis, categorieen, busy, onToggle, onBasis, onSeason, onSave, onDelete }: {
+function FragmentProduct({ product, isOpen, basis, categorieen, busy, saving, onToggle, onBasis, onSeason, onSaveBasis, onSaveSeason, onDelete }: {
   product: Product;
   isOpen: boolean;
   basis: { naam: string; categorieId: string; bakInhoud: number };
   categorieen: Categorie[];
   busy: boolean;
+  saving: string | null;
   onToggle: () => void;
   onBasis: (patch: Partial<{ naam: string; categorieId: string; bakInhoud: number }>) => void;
   onSeason: (season: Seizoen, patch: Partial<SeizoenRegel>) => void;
-  onSave: () => void;
+  onSaveBasis: () => void;
+  onSaveSeason: (season: Seizoen) => void;
   onDelete: () => void;
 }) {
   return (
@@ -203,7 +216,7 @@ function FragmentProduct({ product, isOpen, basis, categorieen, busy, onToggle, 
           </button>
           <span className="text-xs text-slate-500">{Object.values(product.seizoenen).filter((s) => s.actief).length} van 3 seizoenen actief</span>
           </div>
-          <div className="flex shrink-0 items-center gap-2"><button onClick={onSave} disabled={busy} className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"><Save size={13}/>{busy ? "Opslaan…" : "Opslaan"}</button><button onClick={onDelete} disabled={busy} title="Artikel verwijderen" aria-label={`${basis.naam} verwijderen`} className="inline-flex items-center justify-center rounded-lg p-2 text-slate-400 transition hover:bg-red-50 hover:text-red-600 disabled:opacity-40"><Trash2 size={16}/></button></div>
+          <div className="flex shrink-0 items-center gap-2"><button onClick={onDelete} disabled={busy} title="Artikel verwijderen" aria-label={`${basis.naam} verwijderen`} className="inline-flex items-center justify-center rounded-lg p-2 text-slate-400 transition hover:bg-red-50 hover:text-red-600 disabled:opacity-40"><Trash2 size={16}/></button></div>
           </div>
         </td>
       </tr>
@@ -235,16 +248,14 @@ function FragmentProduct({ product, isOpen, basis, categorieen, busy, onToggle, 
                   <input type="number" min="0" max="500" step="1" value={product.seizoenen[id].minimumVoorraad} onChange={(e) => onSeason(id, { minimumVoorraad: Math.max(0, Math.min(500, Math.floor(Number(e.target.value) || 0))) })} className="w-24 rounded-md border px-2 py-1.5 text-right" />
                 </td>
                 <td className="px-3 py-2 text-slate-400">Nog niet berekend</td>
-                <td className="px-3 py-2">
-                  
-                </td>
+                <td className="px-3 py-2 text-right"><button onClick={() => onSaveSeason(id)} disabled={Boolean(saving)} className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"><Save size={12}/>{saving === product.id + "-" + id ? "Opslaan…" : "Opslaan"}</button></td>
               </tr>
             );
           })}
           <tr>
             <td colSpan={7} className="bg-white px-3 py-2 text-xs text-slate-500">
               Artikelnaam aanpassen: <input value={basis.naam} onChange={(e) => onBasis({ naam: e.target.value })} className="ml-2 w-56 rounded-md border px-2 py-1" />
-              <span className="ml-2">Wijzigingen voor dit artikel en alle drie seizoenen worden samen opgeslagen met de knop bovenaan.</span>
+              <button onClick={onSaveBasis} disabled={busy || Boolean(saving)} className="ml-3 inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-semibold text-slate-700 disabled:opacity-50"><Save size={12}/>{busy ? "Opslaan…" : "Artikelgegevens opslaan"}</button><span className="ml-2">Seizoenen worden afzonderlijk opgeslagen.</span>
             </td>
           </tr>
         </>
