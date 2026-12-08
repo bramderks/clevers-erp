@@ -38,7 +38,7 @@ export default function ProductenOverzicht({
   const [vestigingId, setVestigingId] = useState("");
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [zoekterm, setZoekterm] = useState("");
-  const [toonInactief, setToonInactief] = useState(true);
+  const [toonInactief, setToonInactief] = useState(false);
   const [laden, setLaden] = useState(true);
   const [opslaan, setOpslaan] = useState<string | null>(null);
   const [melding, setMelding] = useState("");
@@ -139,8 +139,8 @@ export default function ProductenOverzicht({
       <div className="flex flex-wrap items-center gap-3">
         <label className="relative"><Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/><input value={zoekterm} onChange={(e) => setZoekterm(e.target.value)} placeholder="Zoek smaak…" className="rounded-lg border py-2 pl-9 pr-3 text-sm"/></label>
         <label className="flex items-center gap-2 text-sm text-slate-600"><input type="checkbox" checked={toonInactief} onChange={(e) => setToonInactief(e.target.checked)}/>Toon inactief</label>
-        <button onClick={() => setOpen(Object.fromEntries(zichtbaar.map((p) => [p.id, true])))} className="text-sm font-medium text-slate-700 underline">Alles uitklappen</button>
-        <button onClick={() => setOpen({})} className="text-sm font-medium text-slate-700 underline">Alles inklappen</button>
+        <button onClick={() => setOpen(Object.fromEntries([...zichtbaar.map((p) => [p.id, true] as const), ...["IJs", "Speciaal ijs", "Slagroom", "Softijs", "Drooggoed"].map((g) => [`groep-${g}`, true] as const)]))} className="text-sm font-medium text-slate-700 underline">Alles uitklappen</button>
+        <button onClick={() => setOpen(Object.fromEntries(["IJs", "Speciaal ijs", "Slagroom", "Softijs", "Drooggoed"].map((g) => [`groep-${g}`, false])))} className="text-sm font-medium text-slate-700 underline">Alles inklappen</button>
       </div>
     </div>
 
