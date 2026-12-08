@@ -5,6 +5,14 @@ import { PRODUCT_CATALOGUS } from "@/lib/productCatalogus";
 
 export const runtime = "nodejs";
 
+function hoofdletter(waarde: string) { const naam = waarde.trim().replace(/\\s+/g, " "); return naam ? naam.charAt(0).toLocaleUpperCase("nl-NL") + naam.slice(1) : ""; }
+function hoofdgroep(categorie: string) {
+  if (categorie === "Schepijs" || categorie === "IJs") return "IJs";
+  if (categorie === "Speciaal ijs") return "Speciaal ijs";
+  if (categorie.toLocaleLowerCase("nl-NL").startsWith("slagroom")) return "Slagroom";
+  if (categorie.toLocaleLowerCase("nl-NL").startsWith("softijs")) return "Softijs";
+  return "Drooggoed";
+}
 function codeVan(waarde: string) {
   return waarde
     .normalize("NFKD")
@@ -22,23 +30,23 @@ export async function POST() {
     return NextResponse.json({ error: "Je hebt geen rechten om de productcatalogus te importeren." }, { status: 403 });
   }
 
-  const categorieen = [...new Set(PRODUCT_CATALOGUS.map((regel) => regel.categorie))];
+  const categorieen = ["IJs", "Speciaal ijs", "Slagroom", "Softijs", "Drooggoed"];
   const categorieVolgorde = new Map(categorieen.map((categorie, index) => [categorie, (index + 1) * 10]));
 
-  await prisma.$transaction(async (tx) => {
+  await prisma.$transaction(async (tx) => {\n    await tx.productType.updateMany({ where: { actief: true, code: { notIn: categorieen.map((naam) => `CAT_${codeVan(naam)}`) } }, data: { actief: false } });
     for (const [index, regel] of PRODUCT_CATALOGUS.entries()) {
-      const categorieCode = `CAT_${codeVan(regel.categorie)}`;
+      const groep = hoofdgroep(regel.categorie);\n      const categorieCode = `CAT_${codeVan(groep)}`;
       const productCode = `NIJ26_${codeVan(regel.categorie)}_${codeVan(regel.product)}`;
       const productType = await tx.productType.upsert({
         where: { code: categorieCode },
-        update: { naam: regel.categorie, volgorde: categorieVolgorde.get(regel.categorie) ?? 999, actief: true },
-        create: { code: categorieCode, naam: regel.categorie, volgorde: categorieVolgorde.get(regel.categorie) ?? 999, actief: true },
+        update: { naam: groep, volgorde: categorieVolgorde.get(groep) ?? 999, actief: true },
+        create: { code: categorieCode, naam: groep, volgorde: categorieVolgorde.get(groep) ?? 999, actief: true },
       });
 
       const product = await tx.product.upsert({
         where: { code: productCode },
         update: {
-          naam: regel.product,
+          naam: hoofdletter(regel.product),
           productTypeId: productType.id,
           volgorde: index + 1,
           bestelEenheid: `${regel.hoeveelheid} ${regel.eenheid}`,
