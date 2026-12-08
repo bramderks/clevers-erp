@@ -66,7 +66,7 @@ export async function POST() {
         },
         create: {
           code: productCode,
-          naam: hoofdletter(regel.product),
+          naam: artikelNaam,
           productTypeId: productType.id,
           actief: true,
           volgorde: index + 1,
@@ -79,6 +79,18 @@ export async function POST() {
         data: vestigingen.map((vestiging) => ({ vestigingId: vestiging.id, productId: product.id, actief: true })),
         skipDuplicates: true,
       });
+    }
+    const softijs = await tx.product.findUnique({ where: { code: "NIJ26_SOFTIJS_SOFTIJS" }, select: { id: true } });
+    if (softijs) {
+      const duplicaten = await tx.product.findMany({
+        where: { naam: { in: ["Softijs BIB", "softijs."] }, id: { not: softijs.id } },
+        select: { id: true },
+      });
+      const ids = duplicaten.map((item) => item.id);
+      if (ids.length) {
+        await tx.vestigingProduct.updateMany({ where: { productId: { in: ids } }, data: { actief: false } });
+        await tx.product.updateMany({ where: { id: { in: ids } }, data: { actief: false } });
+      }
     }
   });
 
