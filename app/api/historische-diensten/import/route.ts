@@ -29,9 +29,9 @@ type ImportRegel = {
 
 const JAAR = 2026;
 const EERSTE_WEEK = 9;
-const LAATSTE_WEEK = 34;
+const LAATSTE_WEEK = 49;
 const EIGENAREN = new Set(["bram derks", "jessica derks"]);
-const BATCH_ID = "historisch-2026-nijmegen-week09-tm34";
+
 
 function isoWeek(datum: Date) {
   const d = new Date(Date.UTC(datum.getUTCFullYear(), datum.getUTCMonth(), datum.getUTCDate()));
@@ -129,7 +129,7 @@ async function parseBestand(file: File, vestigingId: string, historischeUurlonen
     // De testimport bevat week 35 en 31 augustus; alles vanaf 1 september staat al in ERP.
     // Alleen week 9 t/m 34 wordt in deze batch verwerkt.
     if (week < EERSTE_WEEK || week > LAATSTE_WEEK) continue;
-    if (datum >= "2026-08-24") throw new Error("De CSV bevat een datum vanaf de eerdere testperiode. Alleen week 9 t/m 34 (tot en met 23 augustus) mag in deze import zitten.");
+    
 
     const medewerkerKey = normNaam(naam);
     const medewerker = dubbelzinnigeNamen.has(medewerkerKey) ? null : (medewerkerMap.get(medewerkerKey) ?? null);
@@ -138,13 +138,16 @@ async function parseBestand(file: File, vestigingId: string, historischeUurlonen
     const einde = nederlandseDatumTijd(datum, eindtijd);
     const berekening = berekenGewerkteUren(begin, einde);
     const opgegevenHistorischUurloon = historischeUurlonen[medewerkerKey];
-    const uurloon = isEigenaar ? 0 : medewerker ? (medewerker.uurloon == null ? null : Number(medewerker.uurloon)) : (Number.isFinite(opgegevenHistorischUurloon) && opgegevenHistorischUurloon >= 0 ? opgegevenHistorischUurloon : null);
-    const loonkosten = isEigenaar || uurloon == null ? 0 : Number((berekening.gewerkteUren * uurloon).toFixed(4));
+    const csvUurloon = kolom("Uurloon") >= 0 ? parseGetal(get("Uurloon")) : null;
+    const uurloon = isEigenaar ? 0 : (csvUurloon != null ? csvUurloon : Number.isFinite(opgegevenHistorischUurloon) && opgegevenHistorischUurloon >= 0 ? opgegevenHistorischUurloon : medewerker?.uurloon == null ? null : Number(medewerker.uurloon));
+    const gewerkteUren = bronUren;
+    if (gewerkteUren == null || gewerkteUren < 0 || gewerkteUren > 24) throw new Error("Ongeldige bronuren op CSV-regel " + (index + 1) + ".");
+    const loonkosten = uurloon == null ? null : Number((gewerkteUren * uurloon).toFixed(4));
     const bronTab = get("Bronblad") || "CSV";
     const bronCel = get("Broncel") || String(index + 1);
     output.push({
       medewerkerNaam: naam, medewerkerId: medewerker?.id ?? null, datum, begintijd, eindtijd,
-      pauzeMinuten: berekening.pauzeMinuten, gewerkteUren: berekening.gewerkteUren,
+      pauzeMinuten: 0, gewerkteUren,
       bronUren, verschilUren: bronUren == null ? null : Number((berekening.gewerkteUren - bronUren).toFixed(2)),
       kostenBronAfwijking: null, uurloon, loonkosten, isEigenaar,
       bronTab, bronRij: index + 1,
@@ -165,15 +168,16 @@ export async function POST(request: NextRequest) {
     const mode = String(form.get("mode") ?? "preview");
     const bevestigVerschillen = form.get("bevestigVerschillen") === "true";
     if (!(file instanceof File) || !file.name.toLowerCase().endsWith(".csv")) throw new Error("Selecteer het CSV-bestand (.csv).");
-    if (!vestigingId) throw new Error("Selecteer vestiging Nijmegen.");
+    if (!vestigingId) throw new Error("Selecteer een vestiging.");
 
     const vestiging = await prisma.vestiging.findUnique({
       where: { id: vestigingId },
       select: { id: true, naam: true, organisatieId: true },
     });
-    if (!vestiging || !vestiging.naam.toLowerCase().includes("nijmegen") || !(await isEigenaar(vestiging.organisatieId))) {
-      return NextResponse.json({ error: "Deze historische import is uitsluitend beschikbaar voor de vestiging Nijmegen." }, { status: 403 });
+    if (!vestiging || !["nijmegen", "roermond"].some((naam) => vestiging.naam.toLowerCase().includes(naam)) || !(await isEigenaar(vestiging.organisatieId))) {
+      return NextResponse.json({ error: "Deze historische import is uitsluitend beschikbaar voor Nijmegen en Roermond." }, { status: 403 });
     }
+    const BATCH_ID = "historisch-2026-" + (vestiging.naam.toLowerCase().includes("roermond") ? "roermond" : "nijmegen") + "-week09-tm49";
 
     let historischeUurlonen: Record<string, number> = {};
     const ruweUurlonen = form.get("historischeUurlonen");
@@ -187,7 +191,7 @@ export async function POST(request: NextRequest) {
       }
     }
     const regels = await parseBestand(file, vestigingId, historischeUurlonen);
-    if (regels.length === 0) throw new Error("Geen diensten gevonden in week 9 t/m 34. Controleer het CSV-bestand.");
+    if (regels.length === 0) throw new Error("Geen diensten gevonden in week 9 t/m 49. Controleer het CSV-bestand.");
     const sleutels = regels.map((regel) => regel.importSleutel);
     const bestaand = await prisma.historischeDienst.findMany({
       where: { importSleutel: { in: sleutels } },
@@ -202,7 +206,7 @@ export async function POST(request: NextRequest) {
 
     if (mode === "preview") {
       return NextResponse.json({
-        ok: true, vestiging: vestiging.naam, periode: "Week 9 t/m 34 (23 februari t/m 23 augustus 2026)",
+        ok: true, vestiging: vestiging.naam, periode: "Week 9 t/m 49 (23 februari t/m 6 december 2026)",
         aantalDiensten: regels.length, aantalNieuw: nieuw.length, aantalDubbel: bestaand.length,
         totaalUren: Number(totaalUren.toFixed(2)), totaalLoonkosten: Number(totaalLoonkosten.toFixed(2)),
         aantalUrenVerschillen: verschillen.length, aantalKostenVerschillen: 0, regels,
@@ -247,8 +251,8 @@ export async function POST(request: NextRequest) {
       await tx.auditLog.create({
         data: {
           systeemGebruikerId: gebruiker.id, module: "HISTORISCHE_DIENSTEN",
-          actie: "IMPORT_CSV_WEEK_9_TM_34", recordId: BATCH_ID,
-          details: { nieuw: resultaat.count, totaal: bestaandeBatch.length, periode: "week-9-tm-34", omzetGewijzigd: false },
+          actie: "IMPORT_CSV_WEEK_9_TM_49", recordId: BATCH_ID,
+          details: { nieuw: resultaat.count, totaal: bestaandeBatch.length, periode: "week-9-tm-49", omzetGewijzigd: false },
         },
       });
       return { nieuw: resultaat.count, totaal: bestaandeBatch.length, uren: batchUren, loonkosten: batchKosten };
