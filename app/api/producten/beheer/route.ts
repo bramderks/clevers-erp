@@ -19,6 +19,13 @@ function parseInstellingen(waarde?: string | null): InstellingenMap {
   if (!waarde) return {};
   try { return JSON.parse(waarde) as InstellingenMap; } catch { return {}; }
 }
+function hoofdgroep(naam: string) {
+  if (naam === "Schepijs" || naam === "IJs") return "IJs";
+  if (naam === "Speciaal ijs") return "Speciaal ijs";
+  if (naam.toLocaleLowerCase("nl-NL").startsWith("slagroom")) return "Slagroom";
+  if (naam.toLocaleLowerCase("nl-NL").startsWith("softijs")) return "Softijs";
+  return "Drooggoed";
+}
 function bakInhoud(bestelEenheid?: string | null) {
   const match = bestelEenheid?.match(/([0-9]+(?:[.,][0-9]+)?)/);
   return match ? Number(match[1].replace(",", ".")) : 5;
@@ -62,7 +69,7 @@ export async function GET(request: NextRequest) {
         minimumVoorraad: opgeslagen?.[s]?.minimumVoorraad ?? (["Schepijs", "Speciaal ijs"].includes(p.productType.naam) ? (relatie?.minimumVoorraad == null ? 1 : Number(relatie.minimumVoorraad)) : 0),
       }])) as Record<Seizoen, SeizoenInstelling>;
       return {
-        id: p.id, naam: p.naam, categorie: p.productType.naam, categorieId: p.productTypeId,
+        id: p.id, naam: hoofdletter(p.naam), categorie: hoofdgroep(p.productType.naam), categorieId: p.productTypeId,
         bakInhoud: bakInhoud(p.bestelEenheid), actief: p.actief, seizoenen,
       };
     }),
@@ -141,5 +148,45 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: true, productId: product });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Product opslaan mislukt." }, { status: 500 });
+  }
+}
+
+export async function DELETE(request: NextRequest) {
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: "Niet ingelogd." }, { status: 401 });
+  if (!(await hasPermission("producten.update"))) return NextResponse.json({ error: "Geen rechten om producten te verwijderen." }, { status: 403 });
+  try {
+    const body = await request.json();
+    const productId = String(body.productId ?? "");
+    const vestigingId = String(body.vestigingId ?? "");
+    if (!productId || !vestigingId) return NextResponse.json({ error: "Product en vestiging zijn verplicht." }, { status: 400 });
+    const product = await prisma.product.findUnique({ where: { id: productId }, select: { id: true, naam: true } });
+    if (!product) return NextResponse.json({ error: "Artikel niet gevonden." }, { status: 404 });
+    await prisma.$transaction(async (tx) => {
+      const key = `PRODUCTEN_SEIZOEN_${vestigingId}`;
+      const huidige = await tx.instelling.findUnique({ where: { sleutel: key } });
+      const map = parseInstellingen(huidige?.waarde);
+      map[productId] = {
+        voorseizoen: { actief: false, minimumVoorraad: 0 },
+        hoogseizoen: { actief: false, minimumVoorraad: 0 },
+        naseizoen: { actief: false, minimumVoorraad: 0 },
+      };
+      await tx.instelling.upsert({
+        where: { sleutel: key },
+        create: { sleutel: key, waarde: JSON.stringify(map), categorie: "PRODUCTEN", omschrijving: "Seizoensinstellingen en minimumvoorraden per vestiging" },
+        update: { waarde: JSON.stringify(map) },
+      });
+      await tx.vestigingProduct.upsert({
+        where: { vestigingId_productId: { vestigingId, productId } },
+        create: { vestigingId, productId, actief: false },
+        update: { actief: false },
+      });
+      const andereVestigingen = await tx.vestigingProduct.count({ where: { productId, actief: true, vestigingId: { not: vestigingId } } });
+      if (andereVestigingen === 0) await tx.product.update({ where: { id: productId }, data: { actief: false } });
+    });
+    await prisma.auditLog.create({ data: { systeemGebruikerId: user.id, module: "PRODUCTEN", actie: "PRODUCT_GEARCHIVEERD", recordId: productId, details: { vestigingId, naam: product.naam } } });
+    return NextResponse.json({ success: true });
+  } catch (error) {
+    return NextResponse.json({ error: error instanceof Error ? error.message : "Artikel verwijderen mislukt." }, { status: 500 });
   }
 }
