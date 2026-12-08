@@ -5,7 +5,7 @@ import { PRODUCT_CATALOGUS } from "@/lib/productCatalogus";
 
 export const runtime = "nodejs";
 
-function hoofdletter(waarde: string) { const naam = waarde.trim().replace(/\s+/g, " "); return naam ? naam.charAt(0).toLocaleUpperCase("nl-NL") + naam.slice(1) : ""; }
+function canoniekeArtikelnaam(naam: string) {\n  const schoon = hoofdletter(naam);\n  return /^softijs(?:\\s*bib)?\\.?$/i.test(schoon) ? "Softijs" : schoon;\n}\nfunction hoofdletter(waarde: string) { const naam = waarde.trim().replace(/\s+/g, " "); return naam ? naam.charAt(0).toLocaleUpperCase("nl-NL") + naam.slice(1) : ""; }
 function hoofdgroep(categorie: string) {
   if (categorie === "Schepijs" || categorie === "IJs") return "IJs";
   if (categorie === "Speciaal ijs") return "Speciaal ijs";
@@ -48,7 +48,7 @@ export async function POST() {
     for (const [index, regel] of PRODUCT_CATALOGUS.entries()) {
       const groep = hoofdgroep(regel.categorie);
       const categorieCode = `CAT_${codeVan(groep)}`;
-      const productCode = `NIJ26_${codeVan(regel.categorie)}_${codeVan(regel.product)}`;
+      const artikelNaam = canoniekeArtikelnaam(regel.product);\n      const productCode = `NIJ26_${codeVan(groep)}_${codeVan(artikelNaam)}`;
       const productType = await tx.productType.upsert({
         where: { code: categorieCode },
         update: { naam: groep, volgorde: categorieVolgorde.get(groep) ?? 999, actief: true },
@@ -58,7 +58,7 @@ export async function POST() {
       const product = await tx.product.upsert({
         where: { code: productCode },
         update: {
-          naam: hoofdletter(regel.product),
+          naam: artikelNaam,
           productTypeId: productType.id,
           volgorde: index + 1,
           bestelEenheid: `${regel.hoeveelheid} ${regel.eenheid}`,
