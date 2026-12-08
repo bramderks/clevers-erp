@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ChevronDown, ChevronRight, Plus, Save, RefreshCw, Search, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Plus, Save, RefreshCw, Search, X, Trash2 } from "lucide-react";
 
 type Seizoen = "voorseizoen" | "hoogseizoen" | "naseizoen";
 type SeizoenRegel = { actief: boolean; minimumVoorraad: number };
@@ -97,6 +97,17 @@ export default function ProductenOverzicht({
     } catch (e) { setFout(e instanceof Error ? e.message : "Toevoegen mislukt."); }
     finally { setOpslaan(null); }
   }
+  async function verwijderProduct(product: Product) {
+    if (!window.confirm(`Weet je zeker dat je ${product.naam} wilt verwijderen? Het artikel wordt gearchiveerd en blijft behouden in historische tellingen.`)) return;
+    setOpslaan(product.id); setMelding(""); setFout("");
+    try {
+      const response = await fetch("/api/producten/beheer", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ productId: product.id, vestigingId }) });
+      const json = await response.json();
+      if (!response.ok) throw new Error(json.error ?? "Artikel kon niet worden verwijderd.");
+      setMelding(`${product.naam} is gearchiveerd.`); await laad(vestigingId);
+    } catch (e) { setFout(e instanceof Error ? e.message : "Verwijderen mislukt."); }
+    finally { setOpslaan(null); }
+  }
   async function synchroniseerCatalogus() {
     setOpslaan("import"); setMelding(""); setFout("");
     try {
@@ -133,17 +144,25 @@ export default function ProductenOverzicht({
       </div>
     </div>
 
-    {laden ? <div className="rounded-xl border bg-white p-10 text-center text-sm text-slate-500">Producten laden…</div> : <div className="overflow-x-auto rounded-2xl border bg-white">
-      <table className="w-full min-w-[980px] text-sm">
-        <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500"><tr><th className="px-3 py-3">Product / seizoen</th><th className="px-3 py-3">Categorie</th><th className="px-3 py-3">Bakinhoud</th><th className="px-3 py-3">Actief</th><th className="px-3 py-3">Minimumvoorraad (bakken)</th><th className="px-3 py-3">AI-advies</th><th className="px-3 py-3"></th></tr></thead>
-        <tbody className="divide-y divide-slate-100">
-          {zichtbaar.map((p) => {
-            const isOpen = Boolean(open[p.id]); const basis = bewerken[p.id] ?? { naam: p.naam, categorieId: p.categorieId, bakInhoud: p.bakInhoud };
-            return <FragmentProduct key={p.id} product={p} isOpen={isOpen} basis={basis} categorieen={data?.categorieen ?? []} busy={opslaan === p.id} onToggle={() => setOpen((v) => ({ ...v, [p.id]: !v[p.id] }))} onBasis={(patch) => wijzigProduct(p.id, patch)} onSeason={(season, patch) => wijzigSeizoen(p.id, season, patch)} onSave={() => void bewaar(p)}/>;
-          })}
-          {!zichtbaar.length && <tr><td colSpan={7} className="p-10 text-center text-slate-500">Geen producten gevonden.</td></tr>}
-        </tbody>
-      </table>
+    {laden ? <div className="rounded-xl border bg-white p-10 text-center text-sm text-slate-500">Producten laden…</div> : <div className="space-y-3">
+      {(["IJs", "Speciaal ijs", "Slagroom", "Softijs", "Drooggoed"] as const).map((groep) => {
+        const items = zichtbaar.filter((p) => p.categorie === groep);
+        const openGroep = open[`groep-${groep}"] ?? true;
+        return <section key={groep} className="overflow-hidden rounded-xl border bg-white">
+          <button onClick={() => setOpen((v) => ({ ...v, [`groep-${groep}"]: !openGroep }))} className="flex w-full items-center justify-between bg-slate-100 px-4 py-3 text-left font-semibold text-slate-900">
+            <span className="inline-flex items-center gap-2">{openGroep ? <ChevronDown size={17}/> : <ChevronRight size={17}/>} {groep}</span><span className="text-xs font-normal text-slate-500">{items.length} artikelen</span>
+          </button>
+          {openGroep && <div className="overflow-x-auto"><table className="w-full min-w-[980px] text-sm">
+            <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500"><tr><th className="px-3 py-3">Product / seizoen</th><th className="px-3 py-3">Categorie</th><th className="px-3 py-3">Bakinhoud</th><th className="px-3 py-3">Actief</th><th className="px-3 py-3">Minimumvoorraad (bakken)</th><th className="px-3 py-3">AI-advies</th><th className="px-3 py-3"></th></tr></thead>
+            <tbody className="divide-y divide-slate-100">
+              {items.map((p) => {
+                const isOpen = Boolean(open[p.id]); const basis = bewerken[p.id] ?? { naam: p.naam, categorieId: p.categorieId, bakInhoud: p.bakInhoud };
+                return <FragmentProduct key={p.id} product={p} isOpen={isOpen} basis={basis} categorieen={data?.categorieen ?? []} busy={opslaan === p.id} onToggle={() => setOpen((v) => ({ ...v, [p.id]: !v[p.id] }))} onBasis={(patch) => wijzigProduct(p.id, patch)} onSeason={(season, patch) => wijzigSeizoen(p.id, season, patch)} onSave={() => void bewaar(p)} onDelete={() => void verwijderProduct(p)}/>;
+              })}
+              {!items.length && <tr><td colSpan={7} className="px-4 py-5 text-center text-slate-400">Geen artikelen in deze hoofdgroep.</td></tr>}
+            </tbody></table></div>}
+        </section>;
+      })}
     </div>}
 
     {nieuwOpen && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4"><div className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-xl">
@@ -160,13 +179,13 @@ export default function ProductenOverzicht({
 }
 
 
-function FragmentProduct({ product, isOpen, basis, categorieen, busy, onToggle, onBasis, onSeason, onSave }: {
+function FragmentProduct({ product, isOpen, basis, categorieen, busy, onToggle, onBasis, onSeason, onSave, onDelete }: {
   product: Product; isOpen: boolean; basis: { naam: string; categorieId: string; bakInhoud: number }; categorieen: Categorie[]; busy: boolean;
   onToggle: () => void; onBasis: (patch: Partial<{ naam: string; categorieId: string; bakInhoud: number }>) => void;
-  onSeason: (season: Seizoen, patch: Partial<SeizoenRegel>) => void; onSave: () => void;
+  onSeason: (season: Seizoen, patch: Partial<SeizoenRegel>) => void; onSave: () => void; onDelete: () => void;
 }) {
   return <>
-    <tr className="bg-slate-50/70"><td colSpan={7} className="px-3 py-3"><button onClick={onToggle} className="inline-flex items-center gap-2 text-left font-semibold text-slate-900">{isOpen ? <ChevronDown size={17}/> : <ChevronRight size={17}/>}<span>{product.naam}</span></button><span className="ml-3 text-xs text-slate-500">{Object.values(product.seizoenen).filter((s) => s.actief).length} van 3 seizoenen actief</span></td></tr>
+    <tr className="bg-slate-50/70"><td colSpan={7} className="px-3 py-3"><button onClick={onToggle} className="inline-flex items-center gap-2 text-left font-semibold text-slate-900">{isOpen ? <ChevronDown size={17}/> : <ChevronRight size={17}/>}<span>{basis.naam}</span></button><button onClick={onDelete} disabled={busy} title="Artikel verwijderen" className="ml-3 rounded-md p-1 text-red-600 hover:bg-red-50 disabled:opacity-40"><Trash2 size={15}/></button><span className="ml-3 text-xs text-slate-500">{Object.values(product.seizoenen).filter((s) => s.actief).length} van 3 seizoenen actief</span></td></tr>
     {isOpen && <>
       {seizoenen.map(({ id, label }) => <tr key={id} className="hover:bg-slate-50">
         <td className="whitespace-nowrap px-3 py-2.5 pl-9 font-medium text-slate-700">{label}</td>
