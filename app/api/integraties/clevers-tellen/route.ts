@@ -37,7 +37,7 @@ function isGeldigGetal(waarde: unknown): waarde is number {
   return typeof waarde === "number" && Number.isFinite(waarde) && waarde >= 0;
 }
 
-function normaliseerNaam(waarde: string): string {
+function hoofdgroep(naam: string): string {\n  if (naam === "Schepijs" || naam === "IJs") return "IJs";\n  if (naam === "Speciaal ijs") return "Speciaal ijs";\n  if (naam.toLocaleLowerCase("nl-NL").startsWith("slagroom")) return "Slagroom";\n  if (naam.toLocaleLowerCase("nl-NL").startsWith("softijs")) return "Softijs";\n  return "Drooggoed";\n}\n\nfunction normaliseerNaam(waarde: string): string {
   return waarde
     .trim()
     .normalize("NFD")
@@ -118,7 +118,7 @@ export async function GET(request: Request) {
     const inhoud = (product.bestelEenheid ?? "").match(/[0-9]+(?:[.,][0-9]+)?/)?.[0] ?? "0";
     return {
       naam: product.naam,
-      categorie: product.productType.naam,
+      categorie: hoofdgroep(product.productType.naam),
       bakInhoud: Number(inhoud.replace(",", ".")),
       seizoen,
       actief: product.actief && (relatie?.actief ?? true) && (seizoensRegel?.actief ?? true),
