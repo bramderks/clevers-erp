@@ -38,6 +38,7 @@ model Vestiging {
 
   seizoenStart DateTime?
   seizoenEinde DateTime?
+  seizoenen VestigingSeizoen[]
 
   aangemaaktOp DateTime @default(now())
   gewijzigdOp DateTime @updatedAt
@@ -66,6 +67,21 @@ model Vestiging {
   @@index([actief])
   @@index([seizoenStart])
   @@index([seizoenEinde])
+}
+
+
+model VestigingSeizoen {
+  id String @id @default(cuid())
+  vestigingId String
+  vestiging Vestiging @relation(fields: [vestigingId], references: [id], onDelete: Cascade)
+  jaar Int
+  startDatum DateTime
+  eindDatum DateTime
+  aangemaaktOp DateTime @default(now())
+  gewijzigdOp DateTime @updatedAt
+
+  @@unique([vestigingId, jaar])
+  @@index([vestigingId, startDatum, eindDatum])
 }
 
 model OpeningstijdenPeriode {
