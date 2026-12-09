@@ -12,8 +12,8 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const vestigingId = typeof body.vestigingId === "string" ? body.vestigingId : "";
     const jaar = Number(body.jaar);
-    const weeknummers = Array.isArray(body.weeknummers)
-      ? [...new Set(body.weeknummers.map(Number))]
+    const weeknummers: number[] = Array.isArray(body.weeknummers)
+      ? Array.from(new Set<number>(body.weeknummers.map((value: unknown) => Number(value))))
       : [];
     const bevestigingen = body.bevestigingen;
 
@@ -28,9 +28,19 @@ export async function POST(request: NextRequest) {
 
     const weekRecords = await prisma.week.findMany({
       where: { vestigingId, jaar, weeknummer: { in: weeknummers } },
-      include: { vestiging: { select: { organisatieId: true } }, loonkostenWeek: true },
       orderBy: { weeknummer: "asc" },
     });
+    const vestiging = await prisma.vestiging.findFirst({
+      where: { id: vestigingId },
+      select: { organisatieId: true },
+    });
+    if (!vestiging || !(await isEigenaar(vestiging.organisatieId))) {
+      return NextResponse.json({ error: "Geen toegang tot deze vestiging." }, { status: 403 });
+    }
+    const loonkostenRecords = await prisma.loonkostenWeek.findMany({
+      where: { weekId: { in: weekRecords.map((week) => week.id) } },
+    });
+    const loonkostenPerWeek = new Map(loonkostenRecords.map((record) => [record.weekId, record]));
 
     const resultaten: { weeknummer: number; ok: boolean; melding: string }[] = [];
 
@@ -40,15 +50,12 @@ export async function POST(request: NextRequest) {
         resultaten.push({ weeknummer, ok: false, melding: "Planningweek bestaat niet voor deze vestiging." });
         continue;
       }
-      if (!(await isEigenaar(week.vestiging.organisatieId))) {
-        resultaten.push({ weeknummer, ok: false, melding: "Geen toegang tot deze vestiging." });
-        continue;
-      }
-      if (week.status === "AFGESLOTEN" || week.loonkostenWeek?.afgeslotenOp) {
+      const loonkosten = loonkostenPerWeek.get(week.id);
+      if (week.status === "AFGESLOTEN" || loonkosten?.afgeslotenOp) {
         resultaten.push({ weeknummer, ok: false, melding: "Was al afgesloten." });
         continue;
       }
-      if (!week.loonkostenWeek) {
+      if (!loonkosten) {
         resultaten.push({ weeknummer, ok: false, melding: "Sla eerst de omzet en norm van deze week op in het rapport." });
         continue;
       }
@@ -60,8 +67,8 @@ export async function POST(request: NextRequest) {
           vestigingId,
           jaar,
           weeknummer,
-          omzet: Number(week.loonkostenWeek.omzet),
-          doelPercentage: Number(week.loonkostenWeek.doelPercentage),
+          omzet: Number(loonkosten.omzet),
+          doelPercentage: Number(loonkosten.doelPercentage),
           bevestigingen,
         }),
         cache: "no-store",
