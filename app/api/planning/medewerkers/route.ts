@@ -350,8 +350,12 @@ export async function GET(
       where: { vestigingId_jaar: { vestigingId, jaar } },
       select: { startDatum: true, eindDatum: true },
     });
-    const ruweSeizoenStart = seizoenInstelling?.startDatum ?? vestiging?.seizoenStart ?? null;
-    const ruweSeizoenEinde = seizoenInstelling?.eindDatum ?? vestiging?.seizoenEinde ?? null;
+    const legacySeizoenHoortBijJaar =
+      !seizoenInstelling &&
+      vestiging?.seizoenStart?.getUTCFullYear() === jaar &&
+      vestiging?.seizoenEinde?.getUTCFullYear() === jaar;
+    const ruweSeizoenStart = seizoenInstelling?.startDatum ?? (legacySeizoenHoortBijJaar ? vestiging?.seizoenStart : null) ?? null;
+    const ruweSeizoenEinde = seizoenInstelling?.eindDatum ?? (legacySeizoenHoortBijJaar ? vestiging?.seizoenEinde : null) ?? null;
     const seizoenStart = ruweSeizoenStart
       ? kalenderDatumUTC(lokaleDatumSleutel(ruweSeizoenStart))
       : new Date(Date.UTC(jaar, 0, 1));
