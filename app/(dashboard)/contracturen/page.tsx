@@ -173,7 +173,7 @@ export default async function ContracturenPage() {
         startSaldoNotitie: medewerker.contractUrenStartNotitie,
         normOntbreekt: norm === null,
       };
-    });;
+    });
   });
 
   return (
@@ -219,7 +219,7 @@ export default async function ContracturenPage() {
             </table>
           </div>
         </div>
-        <p className="text-xs text-slate-500">De jaaruren zijn contracturen per week × 52, tenzij een eigen jaarurennorm is ingevuld. Het startsaldo geldt alleen voor het jaar waarin de peildatum valt. Verlofuren tonen het resterende verloftegoed voor het huidige jaar. Toekomstige jaren beginnen met de volledige jaarurennorm.</p>
+        <p className="text-xs text-slate-500">De jaaruren zijn contracturen per week × het aantal weken binnen de ingestelde seizoensperiode van de vestiging, tenzij een eigen jaarurennorm is ingevuld. Het startsaldo geldt alleen voor het jaar waarin de peildatum valt. Verlofuren tonen het resterende verloftegoed voor het huidige jaar. Toekomstige jaren beginnen met de volledige jaarurennorm.</p>
       </div>
     </PageLayout>
   );
