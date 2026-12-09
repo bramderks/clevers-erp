@@ -11,7 +11,8 @@ import StartSaldoForm from "@/components/contracturen/StartSaldoForm";
 
 export const dynamic = "force-dynamic";
 
-const JAREN = [2026, 2027, 2028] as const;
+const HUIDIG_JAAR = new Date().getFullYear();
+const JAREN = [HUIDIG_JAAR, HUIDIG_JAAR + 1] as const;
 
 function datumUTC(datum: Date) {
   return new Date(Date.UTC(datum.getUTCFullYear(), datum.getUTCMonth(), datum.getUTCDate()));
@@ -74,6 +75,10 @@ export default async function ContracturenPage() {
 
   const medewerkerIds = medewerkers.map((medewerker) => medewerker.id);
   const vestigingIds = Array.from(new Set(medewerkers.flatMap((medewerker) => medewerker.vestigingen.map((relatie) => relatie.vestiging.id))));
+  const seizoenen = await prisma.vestigingSeizoen.findMany({
+    where: { vestigingId: { in: vestigingIds }, jaar: { in: [...JAREN] } },
+    select: { vestigingId: true, jaar: true, startDatum: true, eindDatum: true },
+  });
   const registraties = await prisma.urenRegistratie.findMany({
     where: { medewerkerId: { in: medewerkerIds }, vestigingId: { in: vestigingIds }, status: "DEFINITIEF", datum: { gte: jaarStart, lt: jaarEindeExclusief } },
     select: { id: true, medewerkerId: true, vestigingId: true, datum: true, gewerkteUren: true, werkelijkeBegintijd: true, werkelijkeEindtijd: true },
@@ -109,24 +114,47 @@ export default async function ContracturenPage() {
     const resterendVerlof = Math.max(0, verlofStart - verlofOpgenomen);
 
     return JAREN.map((jaar) => {
-      const start = new Date(Date.UTC(jaar, 0, 1));
-      const einde = new Date(Date.UTC(jaar + 1, 0, 1));
+      const eigenSeizoenen = seizoenen.filter((seizoen) =>
+        medewerkerVestigingen.includes(seizoen.vestigingId) && seizoen.jaar === jaar
+      );
+      const weekSleutels = new Set<string>();
+      const weekStartDatums = new Map<string, Date>();
+      for (const seizoen of eigenSeizoenen) {
+        const startSeizoen = datumUTC(seizoen.startDatum);
+        const eindeSeizoen = datumUTC(seizoen.eindDatum);
+        const cursor = maandagVanWeek(startSeizoen);
+        while (cursor <= eindeSeizoen) {
+          const key = cursor.toISOString().slice(0, 10);
+          weekSleutels.add(key);
+          weekStartDatums.set(key, new Date(cursor));
+          cursor.setUTCDate(cursor.getUTCDate() + 7);
+        }
+      }
+      const binnenSeizoen = (datum: Date) => eigenSeizoenen.some((seizoen) => {
+        const dag = datumUTC(datum);
+        return dag >= datumUTC(seizoen.startDatum) && dag <= datumUTC(seizoen.eindDatum);
+      });
       const gewerkt = eigenRegistraties.filter((registratie) => {
         const datum = datumUTC(registratie.datum);
-        return datum >= start && datum < einde;
+        return datum.getUTCFullYear() === jaar && binnenSeizoen(datum);
       }).reduce((som, registratie) => som + urenRegistratie(registratie), 0);
-      const norm = jaarNormIngesteld ?? (contractUrenPerWeek === null ? null : contractUrenPerWeek * 52);
+      const wekenTotaal = weekSleutels.size;
+      const norm = jaarNormIngesteld ?? (contractUrenPerWeek === null ? null : contractUrenPerWeek * wekenTotaal);
       const isStartSaldoJaar = startSaldo !== null && peildatum !== null && peildatum.getUTCFullYear() === jaar;
       const gewerktSindsPeildatum = isStartSaldoJaar
         ? eigenRegistraties.filter((registratie) => {
             const datum = datumUTC(registratie.datum);
-            return datum >= peildatum! && datum < einde;
+            return datum >= peildatum! && datum.getUTCFullYear() === jaar && binnenSeizoen(datum);
           }).reduce((som, registratie) => som + urenRegistratie(registratie), 0)
         : 0;
       const resterend = norm === null ? null : isStartSaldoJaar
         ? startSaldo! - gewerktSindsPeildatum
         : norm - (jaar === vandaag.getUTCFullYear() ? verlofStart : 0) - gewerkt;
-      const weken = resterendeWekenInJaar(jaar, vandaag);
+      const weken = Array.from(weekStartDatums.values()).filter((weekStart) => {
+        const weekEinde = new Date(weekStart);
+        weekEinde.setUTCDate(weekEinde.getUTCDate() + 6);
+        return weekEinde >= maandagVanWeek(vandaag) && jaar >= vandaag.getUTCFullYear();
+      }).length;
       const urenPerWeek = resterend === null ? null : weken > 0 ? Math.max(0, resterend) / weken : 0;
 
       return {
@@ -145,7 +173,7 @@ export default async function ContracturenPage() {
         startSaldoNotitie: medewerker.contractUrenStartNotitie,
         normOntbreekt: norm === null,
       };
-    });
+    });;
   });
 
   return (
