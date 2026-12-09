@@ -134,7 +134,7 @@ async function keurUrenGoed(
   revalidatePath("/dashboard");
 }
 
-async function keurAlleUrenGoed() {
+async function keurAlleUrenGoed(formData: FormData) {
   "use server";
 
   const { gebruiker, organisaties } =
@@ -143,11 +143,17 @@ async function keurAlleUrenGoed() {
   const organisatieIds = organisaties.map(
     (relatie) => relatie.organisatieId,
   );
+  const vestigingId = String(formData.get("vestigingId") ?? "");
+  if (vestigingId) {
+    const vestiging = await prisma.vestiging.findFirst({ where: { id: vestigingId, organisatieId: { in: organisatieIds }, actief: true }, select: { id: true } });
+    if (!vestiging) throw new Error("Geen toegang tot deze vestiging.");
+  }
 
   const openRegistraties =
     await prisma.urenRegistratie.findMany({
       where: {
         status: "TE_CONTROLEREN",
+        ...(vestigingId ? { vestigingId } : {}),
         vestiging: {
           organisatieId: {
             in: organisatieIds,
@@ -164,6 +170,7 @@ async function keurAlleUrenGoed() {
   await prisma.urenRegistratie.updateMany({
     where: {
       status: "TE_CONTROLEREN",
+      ...(vestigingId ? { vestigingId } : {}),
       vestiging: {
         organisatieId: {
           in: organisatieIds,
@@ -364,7 +371,7 @@ function formatNaam(
     .join(" ");
 }
 
-export default async function UrenPage() {
+export default async function UrenPage({ searchParams }: { searchParams: Promise<{ vestigingId?: string }> }) {
   const gebruiker =
     await getCurrentUser();
 
@@ -392,11 +399,22 @@ export default async function UrenPage() {
         relatie.organisatieId,
     );
 
+  const params = await searchParams;
+  const vestigingen = await prisma.vestiging.findMany({
+    where: { organisatieId: { in: organisatieIds }, actief: true },
+    select: { id: true, naam: true },
+    orderBy: { naam: "asc" },
+  });
+  const gekozenVestigingId = params.vestigingId && vestigingen.some((vestiging) => vestiging.id === params.vestigingId)
+    ? params.vestigingId
+    : "";
+
   const registraties =
     await prisma.urenRegistratie.findMany(
       {
         where: {
           status: "TE_CONTROLEREN",
+          ...(gekozenVestigingId ? { vestigingId: gekozenVestigingId } : {}),
           vestiging: {
             organisatieId: {
               in: organisatieIds,
@@ -481,6 +499,19 @@ export default async function UrenPage() {
         </p>
       </div>
 
+      {vestigingen.length > 1 && (
+        <form method="GET" className="rounded-xl border bg-white p-4 flex flex-wrap items-end gap-3">
+          <div className="w-full max-w-sm">
+            <label htmlFor="uren-vestiging" className="mb-2 block text-sm font-semibold text-slate-700">Vestiging</label>
+            <select id="uren-vestiging" name="vestigingId" defaultValue={gekozenVestigingId} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm">
+              <option value="">Alle vestigingen</option>
+              {vestigingen.map((vestiging) => <option key={vestiging.id} value={vestiging.id}>{vestiging.naam}</option>)}
+            </select>
+          </div>
+          <button type="submit" className="rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white">Filteren</button>
+        </form>
+      )}
+
       <section className="grid gap-4 md:grid-cols-3">
         <div className="rounded-xl border bg-white p-5 shadow-sm">
           <p className="text-sm text-slate-500">
@@ -531,6 +562,7 @@ export default async function UrenPage() {
 
             {aantalTeControleren > 0 && (
               <form action={keurAlleUrenGoed}>
+                <input type="hidden" name="vestigingId" value={gekozenVestigingId} />
                 <button
                   type="submit"
                   className="inline-flex w-full items-center justify-center rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700 sm:w-auto"
