@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, ArrowLeft, ArrowRight, Check, Lock, Unlock, Users, X } from "lucide-react";
 import { formatDienstDatum } from "@/lib/planning/tijd";
+import BulkWeekAfsluiten from "./BulkWeekAfsluiten";
 
 type Vestiging = { id: string; naam: string };
 type Dag = { datum: string; uren: number; kosten: number; ontbrekendUurloon: number; gemiddeldUurloon?: number };
@@ -225,6 +226,8 @@ export default function LoonkostenRapport(p: {
           <button className="rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800" type="submit">Week tonen</button>
         </div>
       </form>
+
+      <BulkWeekAfsluiten vestigingId={p.vestigingId} jaar={p.jaar} weken={p.seizoenWeken} />
 
       <div className="flex items-center justify-between">
         <button type="button" onClick={() => navigeren(-1)} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
