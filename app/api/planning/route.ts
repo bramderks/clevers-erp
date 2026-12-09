@@ -871,52 +871,27 @@ export async function POST(
       );
     }
 
-    if (
-      isGeldigeDatum(
-        vestiging.seizoenStart,
-      ) &&
-      isGeldigeDatum(
-        vestiging.seizoenEinde,
-      )
-    ) {
-      if (
-        vestiging.seizoenStart >
-        vestiging.seizoenEinde
-      ) {
-        return NextResponse.json(
-          {
-            fout:
-              "De seizoenstart moet vóór de seizoeneinde liggen.",
-          },
-
-          {
-            status: 400,
-          },
-        );
+    const seizoen = await prisma.vestigingSeizoen.findUnique({
+      where: { vestigingId_jaar: { vestigingId, jaar } },
+    });
+    const legacySeizoen = !seizoen
+      ? await prisma.vestiging.findUnique({
+          where: { id: vestigingId },
+          select: { seizoenStart: true, seizoenEinde: true },
+        })
+      : null;
+    const seizoenStart = seizoen?.startDatum ?? legacySeizoen?.seizoenStart ?? null;
+    const seizoenEinde = seizoen?.eindDatum ?? legacySeizoen?.seizoenEinde ?? null;
+    if (seizoenStart && seizoenEinde) {
+      if (seizoenStart > seizoenEinde) {
+        return NextResponse.json({ fout: "De seizoenstart moet vóór de seizoeneinde liggen." }, { status: 400 });
       }
-
-      const valtBinnen =
-        valtWeekBinnenSeizoen(
-          {
-            jaar,
-            weeknummer,
-          },
-          vestiging.seizoenStart,
-          vestiging.seizoenEinde,
-        );
-
+      const valtBinnen = valtWeekBinnenSeizoen({ jaar, weeknummer }, seizoenStart, seizoenEinde);
       if (!valtBinnen) {
-        return NextResponse.json(
-          {
-            fout:
-              "Deze planningweek valt buiten het ingestelde seizoen.",
-          },
-
-          {
-            status: 400,
-          },
-        );
+        return NextResponse.json({ fout: "Deze planningweek valt buiten het ingestelde seizoen." }, { status: 400 });
       }
+    } else {
+      return NextResponse.json({ fout: `Voor seizoen ${jaar} is nog geen periode ingesteld voor deze vestiging.` }, { status: 400 });
     }
 
     const beschikbaarheidDeadline =
