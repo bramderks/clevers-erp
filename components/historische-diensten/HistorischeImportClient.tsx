@@ -6,7 +6,8 @@ type Vestiging = { id: string; naam: string };
 type ImportRegel = {
   medewerkerNaam: string; datum: string; begintijd: string; eindtijd: string;
   pauzeMinuten: number; gewerkteUren: number; bronUren: number | null;
-  verschilUren: number | null; kostenBronAfwijking: number | null; uurloon: number | null; loonkosten: number | null;
+  verschilUren: number | null; erpPauzeMinuten: number; erpBerekendeUren: number;
+  kostenBronAfwijking: number | null; uurloon: number | null; loonkosten: number | null;
   isEigenaar: boolean; bronTab: string; medewerkerId: string | null;
 };
 type Preview = {
@@ -32,7 +33,6 @@ export default function HistorischeImportClient({ vestigingen }: { vestigingen: 
   const [preview, setPreview] = useState<Preview | null>(null);
   const [fout, setFout] = useState("");
   const [laden, setLaden] = useState(false);
-  const [bevestigVerschillen, setBevestigVerschillen] = useState(false);
   const [resultaat, setResultaat] = useState<{ nieuw: number; totaal: number; uren: number; loonkosten: number } | null>(null);
 
   async function verzend(mode: "preview" | "import") {
@@ -43,7 +43,6 @@ export default function HistorischeImportClient({ vestigingen }: { vestigingen: 
       form.set("bestand", bestand);
       form.set("vestigingId", vestigingId);
       form.set("mode", mode);
-      form.set("bevestigVerschillen", String(bevestigVerschillen));
       form.set("historischeUurlonen", JSON.stringify(historischeUurlonen));
       const response = await fetch("/api/historische-diensten/import", { method: "POST", body: form });
       const data = await response.json();
@@ -72,7 +71,7 @@ export default function HistorischeImportClient({ vestigingen }: { vestigingen: 
           </label>
           <label className="block text-sm font-medium text-slate-700">
             Historisch rooster (.csv)
-            <input type="file" accept=".csv,text/csv" onChange={(event) => { setBestand(event.target.files?.[0] ?? null); setPreview(null); setBevestigVerschillen(false); }} className="mt-1 block w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            <input type="file" accept=".csv,text/csv" onChange={(event) => { setBestand(event.target.files?.[0] ?? null); setPreview(null); }} className="mt-1 block w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
           </label>
         </div>
         <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -119,11 +118,11 @@ export default function HistorischeImportClient({ vestigingen }: { vestigingen: 
           <button type="button" disabled={laden || !alleHistorischeUurlonenIngevuld} onClick={() => void verzend("preview")} className="rounded-xl border border-indigo-300 bg-white px-4 py-2 text-sm font-semibold text-indigo-800 disabled:cursor-not-allowed disabled:opacity-40">Herbereken historische loonkosten</button>
         </div>}
         <div className={preview.aantalUrenVerschillen > 0 ? "rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900" : "rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900"}>
-          {preview.aantalUrenVerschillen} verschil(len) tussen CSV-uren en de ERP-pauzeberekening. {preview.aantalDubbel} dienst(en) bestaan al en worden niet opnieuw toegevoegd. Loonkosten worden berekend met het uurloon uit ERP voor gekoppelde medewerkers en met het opgegeven historische uurloon voor namen zonder ERP-profiel; eigenaar-uren blijven € 0.
+          {preview.aantalUrenVerschillen} dienst(en) wijken af van de standaard ERP-pauzeberekening. Dit zijn controleverschillen, geen importfouten: de goedgekeurde uren uit het CSV-bestand worden ongewijzigd opgeslagen. {preview.aantalDubbel} dienst(en) bestaan al en worden niet opnieuw toegevoegd. Loonkosten worden berekend met het uurloon uit ERP voor gekoppelde medewerkers en met het opgegeven historische uurloon voor namen zonder ERP-profiel; eigenaar-uren blijven € 0.
         </div>
         <div className="overflow-x-auto">
           <table className="min-w-full text-left text-sm">
-            <thead><tr className="border-b text-xs uppercase text-slate-500"><th className="px-3 py-2">Medewerker</th><th className="px-3 py-2">Datum</th><th className="px-3 py-2">Tijd</th><th className="px-3 py-2">Pauze</th><th className="px-3 py-2">ERP-uren</th><th className="px-3 py-2">CSV-uren</th><th className="px-3 py-2">Uurloon</th><th className="px-3 py-2">Kosten</th></tr></thead>
+            <thead><tr className="border-b text-xs uppercase text-slate-500"><th className="px-3 py-2">Medewerker</th><th className="px-3 py-2">Datum</th><th className="px-3 py-2">Tijd</th><th className="px-3 py-2">ERP-pauze (controle)</th><th className="px-3 py-2">CSV-bronuren (import)</th><th className="px-3 py-2">ERP-berekend (controle)</th><th className="px-3 py-2">Verschil</th><th className="px-3 py-2">Uurloon</th><th className="px-3 py-2">Kosten</th></tr></thead>
             <tbody>{preview.regels.map((regel, index) => <tr key={regel.bronTab + regel.medewerkerNaam + regel.datum + regel.begintijd + index} className="border-b last:border-0">
               <td className="whitespace-nowrap px-3 py-2 font-medium">{regel.medewerkerNaam}{regel.isEigenaar ? " (eigenaar)" : ""}{!regel.medewerkerId && !regel.isEigenaar ? <span className="ml-1 text-xs text-slate-400">historische naam / geen match</span> : null}</td>
               <td className="whitespace-nowrap px-3 py-2">{new Intl.DateTimeFormat("nl-NL").format(new Date(regel.datum + "T12:00:00Z"))}</td>
@@ -136,12 +135,8 @@ export default function HistorischeImportClient({ vestigingen }: { vestigingen: 
             </tr>)}</tbody>
           </table>
         </div>
-        {preview.aantalUrenVerschillen > 0 && <label className="flex items-start gap-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-950">
-          <input type="checkbox" checked={bevestigVerschillen} onChange={(event) => setBevestigVerschillen(event.target.checked)} className="mt-0.5 h-4 w-4" />
-          Ik heb de verschillen tussen CSV-uren en de ERP-pauzeberekening gecontroleerd. De ERP-pauzeregels zijn leidend.
-        </label>}
-        <button type="button" disabled={laden || preview.aantalNieuw === 0 || !alleHistorischeUurlonenIngevuld || preview.ontbrekendeUurlonen.length > 0 || (preview.aantalUrenVerschillen > 0 && !bevestigVerschillen)} onClick={() => void verzend("import")} className="rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40">
-          {laden ? "Importeren…" : "Bevestig en importeer week 9 t/m 34"}
+        <button type="button" disabled={laden || preview.aantalNieuw === 0 || !alleHistorischeUurlonenIngevuld || preview.ontbrekendeUurlonen.length > 0} onClick={() => void verzend("import")} className="rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40">
+          {laden ? "Importeren…" : "Importeer historische diensten week 9 t/m 49"}
         </button>
       </section>}
     </div>
