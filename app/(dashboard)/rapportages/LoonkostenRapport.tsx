@@ -98,6 +98,17 @@ export default function LoonkostenRapport(p: {
   const vorigeMap = new Map(
     p.vorigSeizoenMap.map((item) => [item.key, item]),
   );
+  const ontbrekendeLoonregels = p.diensten.flatMap((dienst) =>
+    dienst.medewerkers
+      .filter((medewerker) => medewerker.uurloon == null)
+      .map((medewerker) => ({
+        medewerkerId: medewerker.medewerkerId,
+        naam: medewerker.naam,
+        datum: dienst.datum,
+        begintijd: dienst.begintijd,
+        eindtijd: dienst.eindtijd,
+      })),
+  );
   const prognoseOntbreekt = p.seizoenWeken.filter(
     (week) => !week.afgesloten && week.verwachteOmzet == null,
   ).length;
@@ -387,6 +398,20 @@ export default function LoonkostenRapport(p: {
           <div>
             <p className="font-semibold">Uurloon ontbreekt</p>
             <p className="mt-1">{p.ontbrekendUurloon} geplande bezetting(en) hebben geen uurloon. Deze uren zijn niet meegenomen in de loonkosten.</p>
+            {ontbrekendeLoonregels.length > 0 && (
+              <details className="mt-3 rounded-xl border border-amber-200 bg-white/70 p-3">
+                <summary className="cursor-pointer font-semibold">Toon ontbrekende loonregels ({ontbrekendeLoonregels.length})</summary>
+                <div className="mt-3 space-y-2">
+                  {ontbrekendeLoonregels.map((regel, index) => (
+                    <div key={`${regel.medewerkerId}-${regel.datum}-${index}`} className="flex flex-wrap items-center justify-between gap-2 border-t border-amber-100 pt-2">
+                      <span className="font-semibold">{regel.naam}</span>
+                      <span className="text-xs">{datum(regel.datum.slice(0, 10))} · {new Intl.DateTimeFormat("nl-NL", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" }).format(new Date(regel.begintijd))}–{new Intl.DateTimeFormat("nl-NL", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" }).format(new Date(regel.eindtijd))}</span>
+                    </div>
+                  ))}
+                </div>
+                <p className="mt-3 text-xs">Controleer bij deze medewerker het standaarduurloon en de loonperiode die op deze dienstdatum actief is.</p>
+              </details>
+            )}
           </div>
         </div>
       )}
