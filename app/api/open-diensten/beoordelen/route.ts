@@ -29,6 +29,12 @@ export async function GET() {
     )
     .map((relatie) => relatie.organisatieId);
 
+  const vestigingen = await prisma.vestiging.findMany({
+    where: { organisatieId: { in: organisatieIds }, actief: true },
+    select: { id: true, naam: true },
+    orderBy: { naam: "asc" },
+  });
+
   const openDiensten = await prisma.dienstBezetting.findMany({
     where: {
       status: "OPEN",
@@ -64,7 +70,7 @@ export async function GET() {
             select: {
               jaar: true,
               weeknummer: true,
-              vestiging: { select: { naam: true } },
+              vestiging: { select: { id: true, naam: true } },
             },
           },
         },
@@ -128,13 +134,14 @@ export async function GET() {
     interessesPerDienst.set(log.recordId, lijst);
   }
 
-  return NextResponse.json(
-    openDiensten.map((item) => ({
+  return NextResponse.json({
+    vestigingen,
+    openDiensten: openDiensten.map((item) => ({
       dienstBezettingId: item.id,
       dienst: item.dienst,
       interesses: interessesPerDienst.get(item.id) ?? [],
     })),
-  );
+  });
 }
 
 export async function POST(request: Request) {
