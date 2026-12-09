@@ -33,7 +33,6 @@ export async function POST(request: NextRequest) {
     });
 
     const resultaten: { weeknummer: number; ok: boolean; melding: string }[] = [];
-    const gevonden = new Set(weekRecords.map((week) => week.weeknummer));
 
     for (const weeknummer of weeknummers) {
       const week = weekRecords.find((item) => item.weeknummer === weeknummer);
