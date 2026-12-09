@@ -209,17 +209,22 @@ export default async function ManagementbarometerPage({
         !snapshot.medewerkers!.some((medewerker) => medewerker.medewerkerId === id),
       );
 
-      if (snapshotHeeftVerkeerdeWeekdiensten || snapshotHeeftVerouderdeUren) {
-        // De reguliere rapportage verwerpt deze snapshot ook en rekent dan
-        // uitsluitend met diensten waarvan de begintijd in deze ISO-week valt.
-        const regels = actueleWeekDiensten.flatMap((dienst) => dienst.bezetting.filter((b) => b.medewerker).map((b) => {
-          const m = b.medewerker!;
-          const actief = m.loonperiodes.find((p) => p.periodeStart <= dienst.datum && p.periodeEinde >= dienst.datum);
-          const uurloon = actief ? Number(actief.uurloon) : m.uurloon == null ? null : Number(m.uurloon);
-          const gewerkteUren = berekenGewerkteUren(dienst.begintijd, dienst.eindtijd).gewerkteUren;
-          return { medewerkerId: m.id, naam: [m.voornaam, m.achternaam].filter(Boolean).join(" "), uren: gewerkteUren,
-            uurloon, kosten: uurloon == null ? null : gewerkteUren * uurloon };
-        }));
+      const actueleLoonregels = actueleWeekDiensten.flatMap((dienst) => dienst.bezetting.filter((b) => b.medewerker).map((b) => {
+        const m = b.medewerker!;
+        const actief = m.loonperiodes.find((p) => p.periodeStart <= dienst.datum && p.periodeEinde >= dienst.datum);
+        const uurloon = actief ? Number(actief.uurloon) : m.uurloon == null ? null : Number(m.uurloon);
+        const gewerkteUren = berekenGewerkteUren(dienst.begintijd, dienst.eindtijd).gewerkteUren;
+        return { medewerkerId: m.id, naam: [m.voornaam, m.achternaam].filter(Boolean).join(" "), uren: gewerkteUren,
+          uurloon, kosten: uurloon == null ? null : gewerkteUren * uurloon };
+      }));
+      const snapshotMistLoongegevens = Number(snapshot.ontbrekendUurloon ?? 0) > 0 &&
+        actueleLoonregels.length > 0 && actueleLoonregels.every((regel) => regel.kosten !== null);
+
+      if (snapshotHeeftVerkeerdeWeekdiensten || snapshotHeeftVerouderdeUren || snapshotMistLoongegevens) {
+        // Herbereken ook afgesloten weken wanneer de momentopname nog ontbrekende
+        // lonen markeert, maar de actuele diensten inmiddels wel een loon bevatten.
+        // Een uurloon van 0 is geldig; alleen null geldt als ontbrekend.
+        const regels = actueleLoonregels;
         totaalUren = regels.reduce((sum, regel) => sum + regel.uren, 0);
         kosten = regels.reduce((sum, regel) => sum + (regel.kosten ?? 0), 0);
         const urenMetLoon = regels.reduce((sum, regel) => sum + (regel.kosten == null ? 0 : regel.uren), 0);
@@ -425,8 +430,22 @@ export default async function ManagementbarometerPage({
     besparingEuro: acc.besparingEuro + week.besparingEuro, besparingUren: acc.besparingUren + week.besparingUren,
   }), { omzet: 0, uren: 0, kosten: 0, besparingEuro: 0, besparingUren: 0 });
 
-  const topMedewerkers = Array.from(medewerkersMap.values()).map((medewerker) => ({
-    medewerkerId: medewerker.medewerkerId, naam: medewerker.naam, uren: medewerker.uren,
+  // Dezelfde persoon kan in historische snapshots onder meerdere medewerker-ID's
+  // voorkomen (bijvoorbeeld na een herregistratie of vestigingsmigratie).
+  // Groepeer daarom de Top 10 op genormaliseerde volledige naam en voeg dagen
+  // als unieke kalenderdagen samen, zodat uren niet over losse regels versnipperen.
+  const topMedewerkersMap = new Map<string, { naam: string; uren: number; dagen: Set<string> }>();
+  for (const medewerker of medewerkersMap.values()) {
+    const sleutel = normaliseerHistorischeNaam(medewerker.naam);
+    if (!sleutel) continue;
+    const totaal = topMedewerkersMap.get(sleutel) ?? { naam: medewerker.naam, uren: 0, dagen: new Set<string>() };
+    totaal.uren += medewerker.uren;
+    for (const dag of medewerker.dagen) totaal.dagen.add(dag);
+    if (medewerker.naam.localeCompare(totaal.naam, "nl") < 0) totaal.naam = medewerker.naam;
+    topMedewerkersMap.set(sleutel, totaal);
+  }
+  const topMedewerkers = Array.from(topMedewerkersMap.values()).map((medewerker) => ({
+    medewerkerId: normaliseerHistorischeNaam(medewerker.naam), naam: medewerker.naam, uren: medewerker.uren,
     dagen: medewerker.dagen.size, gemiddeldPerDag: medewerker.dagen.size > 0 ? medewerker.uren / medewerker.dagen.size : 0,
   })).sort((a, b) => b.uren - a.uren).slice(0, 10);
 
