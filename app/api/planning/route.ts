@@ -263,166 +263,56 @@ function valtWeekBinnenSeizoen(
 async function synchroniseerSeizoen(
   vestigingId: string,
 ) {
-  const vestiging =
-    await prisma.vestiging.findUnique({
-      where: {
-        id: vestigingId,
-      },
+  const vestiging = await prisma.vestiging.findUnique({
+    where: { id: vestigingId },
+    select: { id: true },
+  });
+  if (!vestiging) throw new Error("Vestiging bestaat niet.");
 
-      select: {
-        id: true,
-        seizoenStart: true,
-        seizoenEinde: true,
-      },
+  const seizoenen = await prisma.vestigingSeizoen.findMany({
+    where: { vestigingId, jaar: { gte: new Date().getFullYear() - 1, lte: new Date().getFullYear() + 1 } },
+    orderBy: { jaar: "asc" },
+  });
+
+  // Compatibiliteit met bestaande vestigingen totdat alle historische
+  // seizoenen uit de oude velden zijn gemigreerd.
+  if (seizoenen.length === 0) {
+    const oud = await prisma.vestiging.findUnique({
+      where: { id: vestigingId },
+      select: { seizoenStart: true, seizoenEinde: true },
     });
-
-  if (!vestiging) {
-    throw new Error(
-      "Vestiging bestaat niet.",
-    );
+    if (oud?.seizoenStart && oud.seizoenEinde) {
+      seizoenen.push({ id: "legacy", vestigingId, jaar: oud.seizoenStart.getUTCFullYear(), startDatum: oud.seizoenStart, eindDatum: oud.seizoenEinde, aangemaaktOp: new Date(), gewijzigdOp: new Date() });
+    }
   }
 
-  if (
-    !isGeldigeDatum(
-      vestiging.seizoenStart,
-    ) ||
-    !isGeldigeDatum(
-      vestiging.seizoenEinde,
-    )
-  ) {
-    return;
-  }
-
-  const seizoenStart =
-    vestiging.seizoenStart;
-
-  const seizoenEinde =
-    vestiging.seizoenEinde;
-
-  if (seizoenStart > seizoenEinde) {
-    throw new Error(
-      "De seizoenstart moet vóór de seizoeneinde liggen.",
-    );
-  }
-
-  const seizoenWeken =
-    genereerSeizoenWeken(
-      seizoenStart,
-      seizoenEinde,
-    );
-
-  if (seizoenWeken.length === 0) {
-    return;
-  }
-
-  const bestaandeWeken =
-    await prisma.week.findMany({
-      where: {
-        vestigingId,
-      },
-
-      select: {
-        id: true,
-        jaar: true,
-        weeknummer: true,
-        status: true,
-        beschikbaarheidDeadline: true,
-      },
+  for (const seizoen of seizoenen) {
+    if (!isGeldigeDatum(seizoen.startDatum) || !isGeldigeDatum(seizoen.eindDatum) || seizoen.startDatum > seizoen.eindDatum) continue;
+    const seizoenWeken = genereerSeizoenWeken(seizoen.startDatum, seizoen.eindDatum);
+    const bestaandeWeken = await prisma.week.findMany({
+      where: { vestigingId, jaar: { gte: seizoen.startDatum.getUTCFullYear(), lte: seizoen.eindDatum.getUTCFullYear() } },
+      select: { id: true, jaar: true, weeknummer: true, status: true, beschikbaarheidDeadline: true },
     });
-
-  const bestaandeSleutels =
-    new Set(
-      bestaandeWeken.map(
-        (week) =>
-          `${week.jaar}-${week.weeknummer}`,
-      ),
-    );
-
-  const nieuweWeken =
-    seizoenWeken.filter(
-      (week) =>
-        !bestaandeSleutels.has(
-          `${week.jaar}-${week.weeknummer}`,
-        ),
-    );
-
-  if (nieuweWeken.length > 0) {
-    await prisma.week.createMany({
-      data: nieuweWeken.map(
-        (week) => ({
-          vestigingId,
-          jaar: week.jaar,
-          weeknummer:
-            week.weeknummer,
-          status: "OPEN",
-          beschikbaarheidDeadline:
-            berekenBeschikbaarheidDeadline(
-              week.jaar,
-              week.weeknummer,
-            ),
-        }),
-      ),
-
-      skipDuplicates: true,
-    });
-  }
-
-  const wekenZonderDeadline =
-    bestaandeWeken.filter(
-      (week) =>
-        week.beschikbaarheidDeadline ===
-        null,
-    );
-
-  for (const week of wekenZonderDeadline) {
-    await prisma.week.update({
-      where: {
-        id: week.id,
-      },
-
-      data: {
-        beschikbaarheidDeadline:
-          berekenBeschikbaarheidDeadline(
-            week.jaar,
-            week.weeknummer,
-          ),
-      },
-    });
-  }
-
-  const buitenSeizoen =
-    bestaandeWeken.filter(
-      (week) =>
-        !valtWeekBinnenSeizoen(
-          {
-            jaar: week.jaar,
-            weeknummer:
-              week.weeknummer,
-          },
-          seizoenStart,
-          seizoenEinde,
-        ) &&
-        week.status !==
-          "AFGESLOTEN",
-    );
-
-  if (buitenSeizoen.length > 0) {
-    await prisma.week.updateMany({
-      where: {
-        id: {
-          in: buitenSeizoen.map(
-            (week) => week.id,
-          ),
-        },
-      },
-
-      data: {
-        status: "AFGESLOTEN",
-      },
-    });
+    const bestaandeSleutels = new Set(bestaandeWeken.map((week) => `${week.jaar}-${week.weeknummer}`));
+    const nieuweWeken = seizoenWeken.filter((week) => !bestaandeSleutels.has(`${week.jaar}-${week.weeknummer}`));
+    if (nieuweWeken.length) {
+      await prisma.week.createMany({
+        data: nieuweWeken.map((week) => ({
+          vestigingId, jaar: week.jaar, weeknummer: week.weeknummer, status: "OPEN",
+          beschikbaarheidDeadline: berekenBeschikbaarheidDeadline(week.jaar, week.weeknummer),
+        })),
+        skipDuplicates: true,
+      });
+    }
+    const wekenZonderDeadline = bestaandeWeken.filter((week) => week.beschikbaarheidDeadline === null);
+    for (const week of wekenZonderDeadline) {
+      await prisma.week.update({
+        where: { id: week.id },
+        data: { beschikbaarheidDeadline: berekenBeschikbaarheidDeadline(week.jaar, week.weeknummer) },
+      });
+    }
   }
 }
-
 /*
  * ============================================================
  * PLANNING OPHALEN
