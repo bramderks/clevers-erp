@@ -18,6 +18,8 @@ type ImportRegel = {
   gewerkteUren: number;
   bronUren: number | null;
   verschilUren: number | null;
+  erpPauzeMinuten: number;
+  erpBerekendeUren: number;
   kostenBronAfwijking: number | null;
   uurloon: number | null;
   loonkosten: number | null;
@@ -147,8 +149,10 @@ async function parseBestand(file: File, vestigingId: string, historischeUurlonen
     const bronCel = get("Broncel") || String(index + 1);
     output.push({
       medewerkerNaam: naam, medewerkerId: medewerker?.id ?? null, datum, begintijd, eindtijd,
+      // De goedgekeurde historische bronuren zijn leidend. ERP-pauzeregels zijn uitsluitend een vergelijking.
       pauzeMinuten: 0, gewerkteUren,
       bronUren, verschilUren: bronUren == null ? null : Number((berekening.gewerkteUren - bronUren).toFixed(2)),
+      erpPauzeMinuten: berekening.pauzeMinuten, erpBerekendeUren: berekening.gewerkteUren,
       kostenBronAfwijking: null, uurloon, loonkosten, isEigenaar,
       bronTab, bronRij: index + 1,
       importSleutel: [JAAR, week, medewerkerKey, datum, begintijd, eindtijd].join("|"),
@@ -215,9 +219,8 @@ export async function POST(request: NextRequest) {
     }
     if (mode !== "import") throw new Error("Ongeldige importmodus.");
     if (ontbrekendeUurlonen.length > 0) throw new Error("Vul eerst het historische uurloon in voor: " + ontbrekendeUurlonen.join(", ") + ".");
-    if (verschillen.length > 0 && !bevestigVerschillen) {
-      return NextResponse.json({ error: "Er zijn verschillen tussen CSV-uren en de ERP-pauzeberekening. Controleer de preview en bevestig deze expliciet.", aantalUrenVerschillen: verschillen.length }, { status: 409 });
-    }
+    // Afwijkingen met de standaard ERP-pauzeregels blokkeren de import niet:
+    // historische bronuren zijn leidend en worden ongewijzigd opgeslagen.
 
     const aangemaakt = await prisma.$transaction(async (tx) => {
       const resultaat = await tx.historischeDienst.createMany({
