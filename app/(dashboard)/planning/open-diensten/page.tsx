@@ -10,6 +10,8 @@ type Interesse = {
   aangemeldOp: string;
 };
 
+type Vestiging = { id: string; naam: string };
+
 type OpenDienst = {
   dienstBezettingId: string;
   dienst: {
@@ -24,7 +26,7 @@ type OpenDienst = {
     week: {
       jaar: number;
       weeknummer: number;
-      vestiging: { naam: string };
+      vestiging: { id: string; naam: string };
     };
   };
   interesses: Interesse[];
@@ -50,6 +52,8 @@ function dagenTotDienst(datum: string) {
 
 export default function OpenDienstenPage() {
   const [items, setItems] = useState<OpenDienst[]>([]);
+  const [vestigingen, setVestigingen] = useState<Vestiging[]>([]);
+  const [vestigingId, setVestigingId] = useState("");
   const [laden, setLaden] = useState(true);
   const [bericht, setBericht] = useState("");
 
@@ -60,7 +64,8 @@ export default function OpenDienstenPage() {
         cache: "no-store",
       });
       const data = await response.json();
-      setItems(response.ok && Array.isArray(data) ? data : []);
+      setItems(response.ok && Array.isArray(data.openDiensten) ? data.openDiensten : []);
+      setVestigingen(response.ok && Array.isArray(data.vestigingen) ? data.vestigingen : []);
       if (!response.ok) {
         setBericht(data.fout ?? "Open diensten konden niet worden geladen.");
       }
@@ -91,17 +96,19 @@ export default function OpenDienstenPage() {
     if (response.ok) await laadOpenDiensten();
   }
 
+  const zichtbareItems = useMemo(() => vestigingId ? items.filter((item) => item.dienst.week.vestiging.id === vestigingId) : items, [items, vestigingId]);
+
   const groepen = useMemo(() => {
     const map = new Map<string, OpenDienst[]>();
 
-    for (const item of items) {
+    for (const item of zichtbareItems) {
       const lijst = map.get(item.dienst.id) ?? [];
       lijst.push(item);
       map.set(item.dienst.id, lijst);
     }
 
     return Array.from(map.values());
-  }, [items]);
+  }, [zichtbareItems]);
 
   return (
     <main className="space-y-6">
@@ -113,6 +120,16 @@ export default function OpenDienstenPage() {
           en wijs daarna de medewerker definitief toe.
         </p>
       </div>
+
+      {vestigingen.length > 1 && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-4">
+          <label htmlFor="open-diensten-vestiging" className="mb-2 block text-sm font-semibold text-slate-700">Vestiging</label>
+          <select id="open-diensten-vestiging" value={vestigingId} onChange={(event) => setVestigingId(event.target.value)} className="w-full max-w-sm rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm">
+            <option value="">Alle vestigingen</option>
+            {vestigingen.map((vestiging) => <option key={vestiging.id} value={vestiging.id}>{vestiging.naam}</option>)}
+          </select>
+        </div>
+      )}
 
       {bericht && (
         <p className="rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-700">
