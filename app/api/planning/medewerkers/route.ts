@@ -8,7 +8,7 @@ import {
 import { permissions } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { kalenderDatumUTC, lokaleDatumSleutel } from "@/lib/planning/tijd";
-import { berekenContractUren, bepaalContractPeriode } from "@/lib/contracturen/berekening";
+import { berekenContractUren } from "@/lib/contracturen/berekening";
 import { berekenGewerkteUren } from "@/lib/verloning/pauze";
 import { berekenUniekeUrenPerInterval } from "@/lib/verloning/overlappendeUren";
 import {
@@ -345,12 +345,30 @@ export async function GET(
     weekStart.setUTCDate(weekStart.getUTCDate() - ((weekStart.getUTCDay() + 6) % 7));
     const volgendeWeek = new Date(weekStart);
     volgendeWeek.setUTCDate(volgendeWeek.getUTCDate() + 7);
-    const jaar = vandaag.getUTCFullYear();
-    const seizoenStart = vestiging?.seizoenStart ? new Date(Date.UTC(vestiging.seizoenStart.getUTCFullYear(), vestiging.seizoenStart.getUTCMonth(), vestiging.seizoenStart.getUTCDate())) : new Date(Date.UTC(jaar, 0, 1));
-    const seizoenEinde = vestiging?.seizoenEinde ? new Date(Date.UTC(vestiging.seizoenEinde.getUTCFullYear(), vestiging.seizoenEinde.getUTCMonth(), vestiging.seizoenEinde.getUTCDate())) : new Date(Date.UTC(jaar, 11, 31));
+    const jaar = gekozenDatum.getUTCFullYear();
+    const seizoenInstelling = await prisma.vestigingSeizoen.findUnique({
+      where: { vestigingId_jaar: { vestigingId, jaar } },
+      select: { startDatum: true, eindDatum: true },
+    });
+    const ruweSeizoenStart = seizoenInstelling?.startDatum ?? vestiging?.seizoenStart ?? null;
+    const ruweSeizoenEinde = seizoenInstelling?.eindDatum ?? vestiging?.seizoenEinde ?? null;
+    const seizoenStart = ruweSeizoenStart
+      ? kalenderDatumUTC(lokaleDatumSleutel(ruweSeizoenStart))
+      : new Date(Date.UTC(jaar, 0, 1));
+    const seizoenEinde = ruweSeizoenEinde
+      ? kalenderDatumUTC(lokaleDatumSleutel(ruweSeizoenEinde))
+      : new Date(Date.UTC(jaar, 11, 31));
     const seizoenEindeExclusief = new Date(seizoenEinde);
     seizoenEindeExclusief.setUTCDate(seizoenEindeExclusief.getUTCDate() + 1);
-    const contractPerioden = new Map(medewerkers.map((medewerker) => [medewerker.id, bepaalContractPeriode(medewerker.datumInDienst ?? null, seizoenStart, vandaag)]));
+    const contractPerioden = new Map(medewerkers.map((medewerker) => {
+      const startDienst = medewerker.datumInDienst
+        ? kalenderDatumUTC(lokaleDatumSleutel(medewerker.datumInDienst))
+        : seizoenStart;
+      return [medewerker.id, {
+        start: startDienst > seizoenStart ? startDienst : seizoenStart,
+        einde: seizoenEinde,
+      }] as const;
+    }));
     const contractStartTimestamps = Array.from(contractPerioden.values()).map((periode) => periode.start.getTime());
     for (const medewerker of medewerkers) {
       if (medewerker.contractUrenStartPeildatum) contractStartTimestamps.push(kalenderDatumUTC(lokaleDatumSleutel(medewerker.contractUrenStartPeildatum)).getTime());
