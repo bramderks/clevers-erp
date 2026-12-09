@@ -127,9 +127,10 @@ export default function HistorischeImportClient({ vestigingen }: { vestigingen: 
               <td className="whitespace-nowrap px-3 py-2 font-medium">{regel.medewerkerNaam}{regel.isEigenaar ? " (eigenaar)" : ""}{!regel.medewerkerId && !regel.isEigenaar ? <span className="ml-1 text-xs text-slate-400">historische naam / geen match</span> : null}</td>
               <td className="whitespace-nowrap px-3 py-2">{new Intl.DateTimeFormat("nl-NL").format(new Date(regel.datum + "T12:00:00Z"))}</td>
               <td className="whitespace-nowrap px-3 py-2">{regel.begintijd}–{regel.eindtijd}</td>
-              <td className="px-3 py-2">{regel.pauzeMinuten} min</td>
-              <td className="px-3 py-2 font-semibold">{regel.gewerkteUren.toLocaleString("nl-NL")}</td>
-              <td className={"px-3 py-2 " + (regel.verschilUren && Math.abs(regel.verschilUren) > 0.001 ? "font-semibold text-amber-700" : "")}>{regel.bronUren?.toLocaleString("nl-NL") ?? "—"}</td>
+              <td className="px-3 py-2">{regel.erpPauzeMinuten} min</td>
+              <td className="px-3 py-2 font-semibold">{regel.bronUren?.toLocaleString("nl-NL") ?? "—"}</td>
+              <td className="px-3 py-2">{regel.erpBerekendeUren.toLocaleString("nl-NL")}</td>
+              <td className={"px-3 py-2 " + (regel.verschilUren && Math.abs(regel.verschilUren) > 0.001 ? "font-semibold text-amber-700" : "")}>{regel.verschilUren?.toLocaleString("nl-NL") ?? "—"}</td>
               <td className="whitespace-nowrap px-3 py-2">{euro(regel.uurloon)}</td>
               <td className="whitespace-nowrap px-3 py-2">{euro(regel.loonkosten)}</td>
             </tr>)}</tbody>
