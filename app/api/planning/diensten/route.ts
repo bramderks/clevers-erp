@@ -1010,36 +1010,21 @@ export async function POST(
      * ========================================================
      */
 
-    if (
-      !week.vestiging.seizoenStart ||
-      !week.vestiging.seizoenEinde
-    ) {
+    const seizoen = await prisma.vestigingSeizoen.findUnique({
+      where: { vestigingId_jaar: { vestigingId: week.vestigingId, jaar: week.jaar } },
+    });
+    const seizoenStart = seizoen?.startDatum ?? null;
+    const seizoenEinde = seizoen?.eindDatum ?? null;
+    if (!seizoenStart || !seizoenEinde) {
       return NextResponse.json(
-        {
-          fout:
-            "Voor deze vestiging is geen volledig seizoen ingesteld.",
-        },
-        {
-          status: 400,
-        },
+        { fout: `Voor seizoen ${week.jaar} is geen volledige periode ingesteld voor deze vestiging.` },
+        { status: 400 },
       );
     }
-
-    if (
-      !isDatumBinnenSeizoen(
-        datumWaarde,
-        week.vestiging.seizoenStart,
-        week.vestiging.seizoenEinde,
-      )
-    ) {
+    if (!isDatumBinnenSeizoen(datumWaarde, seizoenStart, seizoenEinde)) {
       return NextResponse.json(
-        {
-          fout:
-            "Deze dienst valt buiten het ingestelde seizoen.",
-        },
-        {
-          status: 400,
-        },
+        { fout: "Deze dienst valt buiten het ingestelde seizoen." },
+        { status: 400 },
       );
     }
 
