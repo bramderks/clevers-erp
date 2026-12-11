@@ -8,9 +8,9 @@ import { berekenUniekeUrenPerInterval } from "@/lib/verloning/overlappendeUren";
 import PageLayout from "@/components/ui/PageLayout";
 import PageToolbar from "@/components/ui/PageToolbar";
 import StartSaldoForm from "@/components/contracturen/StartSaldoForm";
+import SeizoensNormForm from "@/components/contracturen/SeizoensNormForm";
 
 export const dynamic = "force-dynamic";
-
 const HUIDIG_JAAR = new Date().getFullYear();
 const JAREN = [HUIDIG_JAAR, HUIDIG_JAAR + 1] as const;
 
@@ -26,19 +26,8 @@ function formatUren(uren: number | null | undefined) {
   if (uren === null || uren === undefined || !Number.isFinite(uren)) return "—";
   return new Intl.NumberFormat("nl-NL", { minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(uren);
 }
-function wekenInJaar(jaar: number) {
-  const laatsteDag = new Date(Date.UTC(jaar, 11, 31));
-  const donderdag = new Date(laatsteDag);
-  donderdag.setUTCDate(donderdag.getUTCDate() + 4 - (donderdag.getUTCDay() || 7));
-  const eersteDonderdag = new Date(Date.UTC(jaar, 0, 4));
-  eersteDonderdag.setUTCDate(eersteDonderdag.getUTCDate() + 4 - (eersteDonderdag.getUTCDay() || 7));
-  return 1 + Math.round((donderdag.getTime() - eersteDonderdag.getTime()) / 604800000);
-}
-function resterendeWekenInJaar(jaar: number, vandaag: Date) {
-  if (jaar < vandaag.getUTCFullYear()) return 0;
-  if (jaar > vandaag.getUTCFullYear()) return wekenInJaar(jaar);
-  const jaarEinde = new Date(Date.UTC(jaar, 11, 31));
-  return Math.max(1, Math.ceil((jaarEinde.getTime() - maandagVanWeek(vandaag).getTime() + 1) / 604800000));
+function formatDatum(datum: Date) {
+  return new Intl.DateTimeFormat("nl-NL", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" }).format(datum);
 }
 
 export default async function ContracturenPage() {
@@ -52,175 +41,101 @@ export default async function ContracturenPage() {
 
   const vandaag = kalenderDatumUTC(lokaleDatumSleutel(new Date()));
   const jaarStart = new Date(Date.UTC(JAREN[0], 0, 1));
-  const jaarEindeExclusief = new Date(Date.UTC(JAREN[JAREN.length - 1] + 1, 0, 1));
-
+  const jaarEindeExclusief = new Date(Date.UTC(JAREN[1] + 1, 0, 1));
   const medewerkers = await prisma.medewerker.findMany({
-    where: {
-      actief: true,
-      contractType: "VAST",
-      vestigingen: { some: { vestiging: { actief: true, organisatieId: { in: organisatieIds } } } },
-    },
+    where: { actief: true, contractType: "VAST", vestigingen: { some: { vestiging: { actief: true, organisatieId: { in: organisatieIds } } } } },
     orderBy: [{ achternaam: "asc" }, { voornaam: "asc" }],
-    include: {
-      vestigingen: {
-        where: { vestiging: { actief: true, organisatieId: { in: organisatieIds } } },
-        include: { vestiging: { select: { id: true } } },
-      },
-    },
+    include: { vestigingen: { where: { vestiging: { actief: true, organisatieId: { in: organisatieIds } } }, include: { vestiging: { select: { id: true, naam: true } } } } },
   });
-
-  if (medewerkers.length === 0) {
-    return <PageLayout><PageToolbar title="Contracturen" /><div className="rounded-2xl border border-slate-200 bg-white p-8"><h2 className="text-lg font-semibold text-slate-900">Geen vaste medewerkers gevonden</h2><p className="mt-2 text-sm text-slate-600">Actieve medewerkers met een vast contract verschijnen hier.</p></div></PageLayout>;
-  }
+  if (medewerkers.length === 0) return <PageLayout><PageToolbar title="Contracturen" /><div className="rounded-2xl border border-slate-200 bg-white p-8"><h2 className="text-lg font-semibold text-slate-900">Geen vaste medewerkers gevonden</h2><p className="mt-2 text-sm text-slate-600">Actieve medewerkers met een vast contract verschijnen hier.</p></div></PageLayout>;
 
   const medewerkerIds = medewerkers.map((medewerker) => medewerker.id);
   const vestigingIds = Array.from(new Set(medewerkers.flatMap((medewerker) => medewerker.vestigingen.map((relatie) => relatie.vestiging.id))));
-  const seizoenen = await prisma.vestigingSeizoen.findMany({
-    where: { vestigingId: { in: vestigingIds }, jaar: { in: [...JAREN] } },
-    select: { vestigingId: true, jaar: true, startDatum: true, eindDatum: true },
-  });
-  const registraties = await prisma.urenRegistratie.findMany({
-    where: { medewerkerId: { in: medewerkerIds }, vestigingId: { in: vestigingIds }, status: "DEFINITIEF", datum: { gte: jaarStart, lt: jaarEindeExclusief } },
-    select: { id: true, medewerkerId: true, vestigingId: true, datum: true, gewerkteUren: true, werkelijkeBegintijd: true, werkelijkeEindtijd: true },
-  });
+  const [seizoenen, registraties, normen] = await Promise.all([
+    prisma.vestigingSeizoen.findMany({ where: { vestigingId: { in: vestigingIds }, jaar: { in: [...JAREN] } }, select: { vestigingId: true, jaar: true, startDatum: true, eindDatum: true } }),
+    prisma.urenRegistratie.findMany({ where: { medewerkerId: { in: medewerkerIds }, vestigingId: { in: vestigingIds }, status: "DEFINITIEF", datum: { gte: jaarStart, lt: jaarEindeExclusief } }, select: { id: true, medewerkerId: true, vestigingId: true, datum: true, gewerkteUren: true, werkelijkeBegintijd: true, werkelijkeEindtijd: true } }),
+    prisma.medewerkerSeizoenNorm.findMany({ where: { medewerkerId: { in: medewerkerIds }, jaar: { in: [...JAREN] } }, select: { medewerkerId: true, jaar: true, doelUren: true } }),
+  ]);
 
-  const uniekeUrenPerRegistratie = berekenUniekeUrenPerInterval(
-    registraties.filter((registratie) => registratie.werkelijkeBegintijd && registratie.werkelijkeEindtijd).map((registratie) => ({
-      id: registratie.id,
-      medewerkerId: registratie.medewerkerId,
-      vestigingId: registratie.vestigingId,
-      datum: registratie.datum,
-      begintijd: registratie.werkelijkeBegintijd!,
-      eindtijd: registratie.werkelijkeEindtijd!,
+  // Eén overlap-sleutel per medewerker/dag: werk op Nijmegen en Roermond telt
+  // gezamenlijk, maar overlappende registraties worden nooit dubbel geteld.
+  const uniekeUren = berekenUniekeUrenPerInterval(
+    registraties.filter((r) => r.werkelijkeBegintijd && r.werkelijkeEindtijd).map((r) => ({
+      id: r.id, medewerkerId: r.medewerkerId, vestigingId: "gezamenlijk-seizoen", datum: r.datum,
+      begintijd: r.werkelijkeBegintijd!, eindtijd: r.werkelijkeEindtijd!,
     })),
     berekenGewerkteUren,
   );
-
   const rijen = medewerkers.flatMap((medewerker) => {
-    const medewerkerVestigingen = medewerker.vestigingen.map((relatie) => relatie.vestiging.id);
-    const eigenRegistraties = registraties.filter((registratie) =>
-      registratie.medewerkerId === medewerker.id && medewerkerVestigingen.includes(registratie.vestigingId),
-    );
-    const urenRegistratie = (registratie: (typeof eigenRegistraties)[number]) =>
-      registratie.werkelijkeBegintijd && registratie.werkelijkeEindtijd
-        ? (uniekeUrenPerRegistratie.get(registratie.id) ?? 0)
-        : Number(registratie.gewerkteUren);
-    const startSaldo = medewerker.contractUrenStartSaldo == null ? null : Number(medewerker.contractUrenStartSaldo);
-    const peildatum = medewerker.contractUrenStartPeildatum ? datumUTC(medewerker.contractUrenStartPeildatum) : null;
-    const contractUrenPerWeek = medewerker.contractUren == null ? null : Number(medewerker.contractUren);
-    const jaarNormIngesteld = medewerker.jaarUrenNorm == null ? null : Number(medewerker.jaarUrenNorm);
-    const verlofStart = medewerker.verlofUrenStart == null ? 0 : Number(medewerker.verlofUrenStart);
-    const verlofOpgenomen = medewerker.verlofUrenOpgenomen == null ? 0 : Number(medewerker.verlofUrenOpgenomen);
-    const resterendVerlof = Math.max(0, verlofStart - verlofOpgenomen);
-
+    const eigenVestigingen = medewerker.vestigingen.map((relatie) => relatie.vestiging.id);
+    const eigenRegistraties = registraties.filter((r) => r.medewerkerId === medewerker.id && eigenVestigingen.includes(r.vestigingId));
+    const legacyNorm = medewerker.jaarUrenNorm === null ? null : Number(medewerker.jaarUrenNorm);
     return JAREN.map((jaar) => {
-      const eigenSeizoenen = seizoenen.filter((seizoen) =>
-        medewerkerVestigingen.includes(seizoen.vestigingId) && seizoen.jaar === jaar
-      );
-      const weekSleutels = new Set<string>();
-      const weekStartDatums = new Map<string, Date>();
-      for (const seizoen of eigenSeizoenen) {
-        const startSeizoen = datumUTC(seizoen.startDatum);
-        const eindeSeizoen = datumUTC(seizoen.eindDatum);
-        const cursor = maandagVanWeek(startSeizoen);
-        while (cursor <= eindeSeizoen) {
-          const key = cursor.toISOString().slice(0, 10);
-          weekSleutels.add(key);
-          weekStartDatums.set(key, new Date(cursor));
-          cursor.setUTCDate(cursor.getUTCDate() + 7);
-        }
+      const eigenSeizoenen = seizoenen.filter((s) => eigenVestigingen.includes(s.vestigingId) && s.jaar === jaar);
+      const start = eigenSeizoenen.length ? new Date(Math.min(...eigenSeizoenen.map((s) => datumUTC(s.startDatum).getTime()))) : null;
+      const einde = eigenSeizoenen.length ? new Date(Math.max(...eigenSeizoenen.map((s) => datumUTC(s.eindDatum).getTime()))) : null;
+      const normRecord = normen.find((n) => n.medewerkerId === medewerker.id && n.jaar === jaar);
+      const doelUren = normRecord ? Number(normRecord.doelUren) : legacyNorm;
+      const gewerkt = start && einde ? eigenRegistraties.filter((r) => {
+        const dag = datumUTC(r.datum); return dag >= start && dag <= einde;
+      }).reduce((som, r) => som + (r.werkelijkeBegintijd && r.werkelijkeEindtijd ? (uniekeUren.get(r.id) ?? 0) : Number(r.gewerkteUren)), 0) : 0;
+      let resterendeWeken = 0;
+      if (start && einde && einde >= vandaag) {
+        const cursor = maandagVanWeek(vandaag > start ? vandaag : start);
+        const laatsteWeek = maandagVanWeek(einde);
+        while (cursor <= laatsteWeek) { resterendeWeken++; cursor.setUTCDate(cursor.getUTCDate() + 7); }
       }
-      const binnenSeizoen = (datum: Date) => eigenSeizoenen.some((seizoen) => {
-        const dag = datumUTC(datum);
-        return dag >= datumUTC(seizoen.startDatum) && dag <= datumUTC(seizoen.eindDatum);
-      });
-      const gewerkt = eigenRegistraties.filter((registratie) => {
-        const datum = datumUTC(registratie.datum);
-        return datum.getUTCFullYear() === jaar && binnenSeizoen(datum);
-      }).reduce((som, registratie) => som + urenRegistratie(registratie), 0);
-      const wekenTotaal = weekSleutels.size;
-      const norm = jaarNormIngesteld ?? (contractUrenPerWeek === null ? null : contractUrenPerWeek * wekenTotaal);
-      const isStartSaldoJaar = startSaldo !== null && peildatum !== null && peildatum.getUTCFullYear() === jaar;
-      const gewerktSindsPeildatum = isStartSaldoJaar
-        ? eigenRegistraties.filter((registratie) => {
-            const datum = datumUTC(registratie.datum);
-            return datum >= peildatum! && datum.getUTCFullYear() === jaar && binnenSeizoen(datum);
-          }).reduce((som, registratie) => som + urenRegistratie(registratie), 0)
-        : 0;
-      const resterend = norm === null ? null : isStartSaldoJaar
-        ? startSaldo! - gewerktSindsPeildatum
-        : norm - (jaar === vandaag.getUTCFullYear() ? verlofStart : 0) - gewerkt;
-      const weken = Array.from(weekStartDatums.values()).filter((weekStart) => {
-        const weekEinde = new Date(weekStart);
-        weekEinde.setUTCDate(weekEinde.getUTCDate() + 6);
-        return weekEinde >= maandagVanWeek(vandaag) && jaar >= vandaag.getUTCFullYear();
-      }).length;
-      const urenPerWeek = resterend === null ? null : weken > 0 ? Math.max(0, resterend) / weken : 0;
-
+      const resterend = doelUren === null ? null : doelUren - gewerkt;
+      const perWeek = resterend === null ? null : resterendeWeken > 0 ? Math.max(0, resterend) / resterendeWeken : Math.max(0, resterend);
+      const startSaldo = medewerker.contractUrenStartSaldo === null ? null : Number(medewerker.contractUrenStartSaldo);
+      const peildatum = medewerker.contractUrenStartPeildatum ? datumUTC(medewerker.contractUrenStartPeildatum) : null;
       return {
-        id: `${medewerker.id}-${jaar}`,
-        medewerkerId: medewerker.id,
+        id: `${medewerker.id}-${jaar}`, medewerkerId: medewerker.id,
         naam: [medewerker.voornaam, medewerker.tussenvoegsel, medewerker.achternaam].filter(Boolean).join(" "),
-        jaar,
-        norm,
-        gewerkt: Math.round(gewerkt * 100) / 100,
+        jaar, doelUren, gewerkt: Math.round(gewerkt * 100) / 100,
         resterend: resterend === null ? null : Math.round(resterend * 100) / 100,
-        verlof: jaar === vandaag.getUTCFullYear() ? resterendVerlof : null,
-        weken,
-        perWeek: urenPerWeek === null ? null : Math.round(urenPerWeek * 100) / 100,
-        startSaldo,
-        peildatum,
-        startSaldoNotitie: medewerker.contractUrenStartNotitie,
-        normOntbreekt: norm === null,
+        resterendeWeken, perWeek: perWeek === null ? null : Math.round(perWeek * 100) / 100,
+        start, einde, startSaldo, peildatum, startSaldoNotitie: medewerker.contractUrenStartNotitie,
+        vestigingen: medewerker.vestigingen.map((v) => v.vestiging.naam).join(", "),
       };
     });
   });
 
-  return (
-    <PageLayout>
-      <PageToolbar title="Contracturen" />
-      <div className="space-y-5">
-        <p className="text-sm text-slate-600">Jaaroverzicht voor vaste contracten. Gewerkte uren zijn definitief goedgekeurde registraties; geplande uren tellen alleen mee uit gepubliceerde weken.</p>
-        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-          <div className="border-b border-slate-200 px-5 py-4">
-            <h2 className="font-semibold text-slate-900">Jaarbalans per medewerker</h2>
-            <p className="mt-1 text-sm text-slate-500">Per jaar zie je de norm, gewerkte uren en wat er gemiddeld nog per week nodig is.</p>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[900px] border-collapse text-left text-sm">
-              <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr>
-                <th className="px-4 py-3">Medewerker</th>
-                <th className="px-4 py-3">Jaar</th>
-                <th className="px-4 py-3 text-right">Totaal jaar (uur)</th>
-                <th className="px-4 py-3 text-right">Gewerkt (uur)</th>
-                <th className="px-4 py-3 text-right">Resterend (uur)</th>
-                <th className="px-4 py-3 text-right">Verlofuren</th>
-                <th className="px-4 py-3 text-right">Resterende weken</th>
-                <th className="px-4 py-3 text-right">Nog te werken per week</th>
-              </tr></thead>
-              <tbody className="divide-y divide-slate-100">
-                {rijen.map((rij) => <tr key={rij.id} className="align-middle hover:bg-slate-50">
-                  <td className="px-4 py-3 font-medium text-slate-900">
-                    <a className="hover:underline" href={`/medewerkers/${encodeURIComponent(rij.medewerkerId)}?tab=contract`}>{rij.naam}</a>
-                    {rij.jaar === JAREN[0] && <details className="mt-2 text-xs font-normal text-slate-600">
-                      <summary className="cursor-pointer select-none text-slate-500 hover:text-slate-800">Startsaldo aanpassen</summary>
-                      <StartSaldoForm medewerkerId={rij.medewerkerId} medewerkerNaam={rij.naam} startSaldo={rij.startSaldo} peildatum={rij.peildatum ? rij.peildatum.toISOString().slice(0, 10) : null} notitie={rij.startSaldoNotitie} />
-                    </details>}
-                  </td>
-                  <td className="px-4 py-3 font-semibold text-slate-700">{rij.jaar}</td>
-                  <td className="px-4 py-3 text-right tabular-nums">{formatUren(rij.norm)}{rij.normOntbreekt && <p className="text-xs text-amber-700">Contractnorm ontbreekt</p>}</td>
-                  <td className="px-4 py-3 text-right tabular-nums">{formatUren(rij.gewerkt)}</td>
-                  <td className={`px-4 py-3 text-right font-semibold tabular-nums ${rij.resterend !== null && rij.resterend < 0 ? "text-amber-700" : "text-slate-900"}`}>{formatUren(rij.resterend)}</td>
-                  <td className="px-4 py-3 text-right tabular-nums">{formatUren(rij.verlof)}</td>
-                  <td className="px-4 py-3 text-right tabular-nums">{rij.weken}</td>
-                  <td className="px-4 py-3 text-right font-semibold tabular-nums">{formatUren(rij.perWeek)}</td>
-                </tr>)}
-              </tbody>
-            </table>
-          </div>
+  return <PageLayout>
+    <PageToolbar title="Contracturen" />
+    <div className="space-y-5">
+      <p className="text-sm text-slate-600">De seizoensnorm is één gezamenlijk doel per medewerker. Alle definitieve uren bij de gekoppelde vestigingen tellen mee. De normale wekelijkse contracturen blijven daarnaast ongewijzigd van toepassing.</p>
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="border-b border-slate-200 px-5 py-4">
+          <h2 className="font-semibold text-slate-900">Seizoensbalans per medewerker</h2>
+          <p className="mt-1 text-sm text-slate-500">Bij meerdere vestigingen gebruiken we de vroegste seizoensstart en de laatste seizoenseinddatum. Overlappende werktijden tellen één keer.</p>
         </div>
-        <p className="text-xs text-slate-500">De jaaruren zijn contracturen per week × het aantal weken binnen de ingestelde seizoensperiode van de vestiging, tenzij een eigen jaarurennorm is ingevuld. Het startsaldo geldt alleen voor het jaar waarin de peildatum valt. Verlofuren tonen het resterende verloftegoed voor het huidige jaar. Toekomstige jaren beginnen met de volledige jaarurennorm.</p>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[1100px] border-collapse text-left text-sm">
+            <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr>
+              <th className="px-4 py-3">Medewerker / vestigingen</th><th className="px-4 py-3">Seizoen</th>
+              <th className="px-4 py-3 text-right">Doel (uur)</th><th className="px-4 py-3 text-right">Gewerkt</th>
+              <th className="px-4 py-3 text-right">Resterend</th><th className="px-4 py-3 text-right">Resterende weken</th>
+              <th className="px-4 py-3 text-right">Benodigd per week</th><th className="px-4 py-3">Instellen doel</th>
+            </tr></thead>
+            <tbody className="divide-y divide-slate-100">
+              {rijen.map((rij) => <tr key={rij.id} className="align-top hover:bg-slate-50">
+                <td className="px-4 py-3 font-medium text-slate-900"><a className="hover:underline" href={`/medewerkers/${encodeURIComponent(rij.medewerkerId)}?tab=contract`}>{rij.naam}</a><p className="mt-1 text-xs font-normal text-slate-500">{rij.vestigingen}</p>
+                  {rij.jaar === HUIDIG_JAAR && <details className="mt-2 text-xs font-normal text-slate-600"><summary className="cursor-pointer select-none text-slate-500 hover:text-slate-800">Startsaldo aanpassen</summary><StartSaldoForm medewerkerId={rij.medewerkerId} medewerkerNaam={rij.naam} startSaldo={rij.startSaldo} peildatum={rij.peildatum ? rij.peildatum.toISOString().slice(0, 10) : null} notitie={rij.startSaldoNotitie} /></details>}
+                </td>
+                <td className="px-4 py-3"><span className="font-semibold text-slate-700">{rij.jaar}</span>{rij.start && rij.einde ? <p className="mt-1 whitespace-nowrap text-xs text-slate-500">{formatDatum(rij.start)} – {formatDatum(rij.einde)}</p> : <p className="mt-1 text-xs text-amber-700">Seizoen niet ingesteld</p>}</td>
+                <td className="px-4 py-3 text-right tabular-nums">{formatUren(rij.doelUren)}{rij.doelUren === null && <p className="text-xs text-amber-700">Doel instellen</p>}</td>
+                <td className="px-4 py-3 text-right tabular-nums">{formatUren(rij.gewerkt)}</td>
+                <td className={`px-4 py-3 text-right font-semibold tabular-nums ${rij.resterend !== null && rij.resterend < 0 ? "text-emerald-700" : "text-slate-900"}`}>{formatUren(rij.resterend)}</td>
+                <td className="px-4 py-3 text-right tabular-nums">{rij.resterendeWeken}</td>
+                <td className="px-4 py-3 text-right font-semibold tabular-nums">{formatUren(rij.perWeek)}</td>
+                <td className="px-4 py-3"><SeizoensNormForm medewerkerId={rij.medewerkerId} medewerkerNaam={rij.naam} jaar={rij.jaar} doelUren={rij.doelUren} /></td>
+              </tr>)}
+            </tbody>
+          </table>
+        </div>
       </div>
-    </PageLayout>
-  );
+      <p className="text-xs text-slate-500">Alleen definitieve urenregistraties tellen mee. Bij een medewerker die op meerdere locaties werkt, worden uren van alle gekoppelde locaties samengevoegd. Als de geregistreerde werktijden overlappen, wordt die tijd niet dubbel geteld. Het benodigde weekgemiddelde is het resterende doel gedeeld door de resterende kalenderweken tot en met de laatste seizoensweek.</p>
+    </div>
+  </PageLayout>;
 }
