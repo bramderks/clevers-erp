@@ -32,9 +32,10 @@ export type ContractUrenBalansInput = {
   gewerkteUrenSindsStartSaldo?: number;
 };
 
-export function begrensRapportageUren(gewerkteUren: number, contractUren: number | null): number {
-  if (!Number.isFinite(gewerkteUren) || gewerkteUren <= 0 || contractUren === null || !Number.isFinite(contractUren) || contractUren <= 0) return 0;
-  return afrondenUren(Math.min(gewerkteUren, contractUren));
+/** Werkelijke geregistreerde uren worden nooit afgekapt op de contractnorm. */
+export function begrensRapportageUren(gewerkteUren: number, _contractUren: number | null): number {
+  if (!Number.isFinite(gewerkteUren) || gewerkteUren <= 0) return 0;
+  return afrondenUren(gewerkteUren);
 }
 
 export function berekenContractUren(input: ContractUrenBalansInput) {
@@ -76,7 +77,7 @@ export function berekenContractUren(input: ContractUrenBalansInput) {
 
 export type ContractRapportageRegel = { medewerkerId: string; uren: number; uurloon: number | null; kosten: number | null; contractType?: string | null; contractUren?: number | null };
 
-/** Begrenst uitsluitend de rapportage-uren voor vaste contracten; de bronregistraties blijven ongewijzigd. */
+/** Houdt vaste contractkosten op contractniveau, maar laat alle werkelijk gewerkte uren volledig meetellen. */
 export function begrensRapportageRegels<T extends ContractRapportageRegel>(regels: T[]): T[] {
   const groepen = new Map<string, T[]>();
   for (const regel of regels) {
@@ -87,37 +88,15 @@ export function begrensRapportageRegels<T extends ContractRapportageRegel>(regel
   }
   for (const groep of groepen.values()) {
     const contractUren = Math.max(0, groep[0]?.contractUren ?? 0);
-    const totaal = groep.reduce((som, regel) => som + Math.max(0, regel.uren), 0);
-    if (totaal > contractUren && totaal > 0) {
-      const factor = contractUren / totaal;
-      let toegewezen = 0;
-      groep.forEach((regel, index) => {
-        const uren = index === groep.length - 1
-          ? Math.max(0, Math.round((contractUren - toegewezen + Number.EPSILON) * 100) / 100)
-          : Math.round((regel.uren * factor + Number.EPSILON) * 100) / 100;
-        regel.uren = uren;
-        toegewezen += uren;
-      });
-    }
-
-    // Een vast contract veroorzaakt een vaste wekelijkse kostenpost, ook als
-    // de medewerker minder dan de contracturen wordt ingepland. De uren blijven
-    // wel begrensd op de contractnorm voor de weekrapportage.
     const urenMetLoon = groep.reduce((som, regel) => som + (regel.uurloon == null ? 0 : Math.max(0, regel.uren)), 0);
     const gewogenLoon = groep.reduce((som, regel) => som + (regel.uurloon == null ? 0 : Math.max(0, regel.uren) * regel.uurloon), 0);
-    const uurloon = urenMetLoon > 0
-      ? gewogenLoon / urenMetLoon
-      : groep.find((regel) => regel.uurloon !== null)?.uurloon ?? null;
+    const uurloon = urenMetLoon > 0 ? gewogenLoon / urenMetLoon : groep.find((regel) => regel.uurloon !== null)?.uurloon ?? null;
     const vasteWeekKosten = uurloon === null ? null : contractUren * uurloon;
-    const gerapporteerdeUren = groep.reduce((som, regel) => som + Math.max(0, regel.uren), 0);
+    const totaalWerkelijk = groep.reduce((som, regel) => som + Math.max(0, regel.uren), 0);
     groep.forEach((regel, index) => {
-      if (vasteWeekKosten === null) {
-        regel.kosten = null;
-      } else if (gerapporteerdeUren > 0) {
-        regel.kosten = Math.round((vasteWeekKosten * Math.max(0, regel.uren) / gerapporteerdeUren + Number.EPSILON) * 100) / 100;
-      } else {
-        regel.kosten = index === 0 ? vasteWeekKosten : 0;
-      }
+      if (vasteWeekKosten === null) regel.kosten = null;
+      else if (totaalWerkelijk > 0) regel.kosten = Math.round((vasteWeekKosten * Math.max(0, regel.uren) / totaalWerkelijk + Number.EPSILON) * 100) / 100;
+      else regel.kosten = index === 0 ? vasteWeekKosten : 0;
     });
   }
   return regels;
