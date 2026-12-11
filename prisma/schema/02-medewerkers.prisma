@@ -57,8 +57,10 @@ model Medewerker {
 
   contractUren Decimal? @db.Decimal(5, 2)
 
-  /// Jaar-/seizoensnorm in betaalde contracturen. Leeg = contractUren * 52.
+  /// Legacy jaarurennorm; seizoensdoelen worden per seizoen opgeslagen.
   jaarUrenNorm Decimal? @db.Decimal(7, 2)
+
+  seizoensNormen MedewerkerSeizoenNorm[]
 
   /// Verloftegoed bij start van de urenperiode en handmatig bijgehouden opname.
   verlofUrenStart Decimal? @db.Decimal(7, 2)
@@ -284,4 +286,19 @@ model MedewerkerLoonPeriode {
   @@index([medewerkerId, periodeEinde])
   @@index([medewerkerId, actief])
   @@unique([medewerkerId, periodeStart, periodeEinde])
+}
+
+
+/// Eén gezamenlijk uren-doel per medewerker en seizoenjaar, ongeacht vestiging.
+model MedewerkerSeizoenNorm {
+  id String @id @default(cuid())
+  medewerkerId String
+  medewerker Medewerker @relation(fields: [medewerkerId], references: [id], onDelete: Cascade)
+  jaar Int
+  doelUren Decimal @db.Decimal(8, 2)
+  aangemaaktOp DateTime @default(now())
+  gewijzigdOp DateTime @updatedAt
+
+  @@unique([medewerkerId, jaar])
+  @@index([jaar])
 }
