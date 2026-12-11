@@ -139,9 +139,9 @@ test("lokale daggrenzen blijven correct bij zomer- en wintertijd", async () => {
 });
 
 
-test("vaste contracturen begrenzen alleen de rapportagebasis, niet de werkelijk gewerkte uren", async () => {
+test("vaste contracturen veranderen de werkelijk gewerkte uren in rapportages niet", async () => {
   const { begrensRapportageUren, berekenContractUren } = await import("../lib/contracturen/berekening");
-  assert.equal(begrensRapportageUren(25, 15), 15);
+  assert.equal(begrensRapportageUren(25, 15), 25);
   assert.equal(begrensRapportageUren(10, 15), 10);
   const balans = berekenContractUren({ contractUren: 16, jaarUrenNorm: null, verlofUrenStart: 80, gewerkteUren: 700, liveIngepland: 30, resterendeOpeningsweken: 5 });
   assert.equal(balans.jaarNorm, 832);
