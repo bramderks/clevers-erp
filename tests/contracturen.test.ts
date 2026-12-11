@@ -3,10 +3,10 @@ import * as assert from "node:assert/strict";
 
 import { berekenContractUren, bepaalContractPeriode, berekenDienstUren, begrensRapportageUren, begrensRapportageRegels } from "../lib/contracturen/berekening";
 
-test("rapportage begrenst vaste uren op contracturen maar laat werkelijke uren ongemoeid", () => {
-  assert.equal(begrensRapportageUren(25, 15), 15);
+test("rapportage telt alle werkelijk gewerkte uren zonder contractplafond", () => {
+  assert.equal(begrensRapportageUren(25, 15), 25);
   assert.equal(begrensRapportageUren(10, 15), 10);
-  assert.equal(begrensRapportageUren(25, null), 0);
+  assert.equal(begrensRapportageUren(25, null), 25);
 });
 
 test("jaarurennorm trekt het starttegoed verlof één keer af", () => {
@@ -46,7 +46,7 @@ test("diensturen worden zonder locale datumverschuiving berekend", () => {
 });
 
 
-test("wekelijkse rapportageregels worden per vaste medewerker op contracturen begrensd", async () => {
+test("wekelijkse rapportageregels behouden alle uren en berekenen vaste contractkosten apart", async () => {
   const { begrensRapportageRegels } = await import("../lib/contracturen/berekening");
   const regels = [
     { medewerkerId: "vast-1", uren: 10, uurloon: 20, kosten: 200, contractType: "VAST", contractUren: 15 },
@@ -54,7 +54,7 @@ test("wekelijkse rapportageregels worden per vaste medewerker op contracturen be
     { medewerkerId: "flex-1", uren: 25, uurloon: 20, kosten: 500, contractType: "FLEX", contractUren: 15 },
   ];
   begrensRapportageRegels(regels);
-  assert.equal(regels.filter((regel) => regel.medewerkerId === "vast-1").reduce((som, regel) => som + regel.uren, 0), 15);
+  assert.equal(regels.filter((regel) => regel.medewerkerId === "vast-1").reduce((som, regel) => som + regel.uren, 0), 25);
   assert.equal(regels.filter((regel) => regel.medewerkerId === "vast-1").reduce((som, regel) => som + (regel.kosten ?? 0), 0), 300);
   assert.equal(regels.find((regel) => regel.medewerkerId === "flex-1")?.uren, 25);
 });
