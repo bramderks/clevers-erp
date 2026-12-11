@@ -77,7 +77,9 @@ export default async function ContracturenPage() {
       const normRecord = normen.find((n) => n.medewerkerId === medewerker.id && n.jaar === jaar);
       const doelUren = normRecord ? Number(normRecord.doelUren) : legacyNorm;
       const gewerkt = start && einde ? eigenRegistraties.filter((r) => {
-        const dag = datumUTC(r.datum); return dag >= start && dag <= einde;
+        const dag = datumUTC(r.datum);
+        const vestigingSeizoen = eigenSeizoenen.find((s) => s.vestigingId === r.vestigingId);
+        return vestigingSeizoen !== undefined && dag >= datumUTC(vestigingSeizoen.startDatum) && dag <= datumUTC(vestigingSeizoen.eindDatum);
       }).reduce((som, r) => som + (r.werkelijkeBegintijd && r.werkelijkeEindtijd ? (uniekeUren.get(r.id) ?? 0) : Number(r.gewerkteUren)), 0) : 0;
       let resterendeWeken = 0;
       if (start && einde && einde >= vandaag) {
